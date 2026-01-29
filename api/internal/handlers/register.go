@@ -1,9 +1,9 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 
@@ -15,48 +15,43 @@ const (
 )
 
 type RegisterRequest struct {
-	Username string `json:"username"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Username string `json:"username" binding:"required"`
+	Email    string `json:"email" binding:"required"`
+	Password string `json:"password" binding:"required"`
 }
 
 type RegisterResponse struct {
 	ID uint `json:"id"`
 }
 
-func Register(db *gorm.DB) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
+func Register(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		var req RegisterRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "username, email and password are required"})
 			return
 		}
 
 		if req.Username == "" || req.Email == "" || req.Password == "" {
-			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "username, email and password are required"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "username, email and password are required"})
 			return
 		}
 
 		var exists int64
 		db.Model(&models.User{}).Where("username = ?", req.Username).Limit(1).Count(&exists)
 		if exists > 0 {
-			respondJSON(w, http.StatusConflict, map[string]string{"error": "username already taken"})
+			c.JSON(http.StatusConflict, gin.H{"error": "username already taken"})
 			return
 		}
 		db.Model(&models.User{}).Where("email = ?", req.Email).Limit(1).Count(&exists)
 		if exists > 0 {
-			respondJSON(w, http.StatusConflict, map[string]string{"error": "email already taken"})
+			c.JSON(http.StatusConflict, gin.H{"error": "email already taken"})
 			return
 		}
 
 		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcryptCost)
 		if err != nil {
-			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash password"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to hash password"})
 			return
 		}
 
@@ -67,18 +62,10 @@ func Register(db *gorm.DB) http.HandlerFunc {
 			State:        models.UserStateInactive,
 		}
 		if err := db.Create(&user).Error; err != nil {
-			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create user"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create user"})
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(RegisterResponse{ID: user.ID})
+		c.JSON(http.StatusCreated, RegisterResponse{ID: user.ID})
 	}
-}
-
-func respondJSON(w http.ResponseWriter, status int, body interface{}) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

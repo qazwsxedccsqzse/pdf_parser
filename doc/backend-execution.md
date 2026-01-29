@@ -34,10 +34,11 @@ As a 未註冊用戶, I want 以 username、email、密碼註冊, So that 可經
 - **And** username、email 不可與既有用戶重複，否則 409；必填欄位缺漏則 400
 
 **Story 1.1 實作紀錄（Dev Agent）**
-- **實作**：api/ Go 專案骨架、GORM + PostgreSQL、User 模型（username, email, password_hash, state, created_at）、POST /api/v1/auth/register（JSON body、必填驗證、username/email 唯一 409、bcrypt 雜湊、state=2、回傳 201 + id）。
-- **測試**：internal/handlers/register_test.go（SQLite in-memory）：成功 201 + id、缺欄位 400、重複 username 409、重複 email 409、GET 405。
-- **檔案**：api/go.mod, api/main.go, api/.env.example, api/internal/config/config.go, api/internal/db/db.go, api/internal/models/user.go, api/internal/handlers/register.go, api/internal/handlers/register_test.go。
-- **本地驗證**：請在專案根目錄執行 `cd api && go mod tidy && go test ./...`（需已安裝 Go 與可選 DATABASE_URL 或僅跑單元測試）。
+- **框架**：**Gin**（非標準庫 net/http）。路由：`gin.Default()`、`Group("/api/v1")`、`POST /auth/register`。
+- **實作**：api/ Go 專案骨架、GORM + PostgreSQL、User 模型（username, email, password_hash, state, created_at）、POST /api/v1/auth/register（`c.ShouldBindJSON`、必填驗證、username/email 唯一 409、bcrypt 雜湊、state=2、`c.JSON(201, RegisterResponse{ID})`）。
+- **測試**：internal/handlers/register_test.go 使用 **github.com/glebarez/sqlite**（純 Go、無 CGO）in-memory，避免 `exec format error`；`setupRouter(db)` 註冊 Register。涵蓋：成功 201 + id、缺欄位 400、重複 username 409、重複 email 409、GET 405。可執行 `CGO_ENABLED=0 go test ./...`。
+- **檔案**：api/go.mod（含 github.com/gin-gonic/gin）, api/main.go（gin router + Group）, api/.env.example, api/internal/config/config.go, api/internal/db/db.go, api/internal/models/user.go, api/internal/handlers/register.go（gin.HandlerFunc）, api/internal/handlers/register_test.go（gin 測試用 setupRouter）。
+- **本地驗證**：`cd api && go mod tidy && go test ./...`。
 
 ---
 
@@ -52,6 +53,12 @@ As a 已註冊且已啟用用戶, I want 以 username/email 與密碼登入, So 
 - **When** 呼叫 POST /api/v1/auth/login，body 含 username 或 email 與 password
 - **Then** 驗證密碼正確後以 JWT_SECRET 簽發 JWT（sub=user_id、過期可配置），回傳 200 與 { token }
 - **And** 若 user 不存在或密碼錯誤回傳 401；若 state=2（inactive）回傳 403 與明確說明（例如「帳號未啟用，請聯絡管理員」），不發放 JWT
+
+**Story 1.2 實作紀錄（Dev Agent）**
+- **實作**：config 新增 JWT_SECRET、JWT_EXPIRY（可選，預設 24h）；POST /api/v1/auth/login（body: username 或 email + password、必填驗證）；依 username 或 email 查 user；state=2 回傳 403 與「帳號未啟用，請聯絡管理員」；密碼錯誤或無此用戶回傳 401；以 github.com/golang-jwt/jwt/v5 HS256 簽發 JWT（sub=user_id、exp/iat 可配置過期），回傳 200 與 { token }。
+- **測試**：internal/handlers/login_test.go 使用 sqlite in-memory、testLoginConfig()；涵蓋：以 username 登入成功 200 + token、以 email 登入成功、用戶不存在 401、密碼錯誤 401、inactive 用戶 403 且 error 為「帳號未啟用，請聯絡管理員」、缺欄位 400、GET 404。
+- **檔案**：api/internal/config/config.go（JWTSecret、JWTExpiry）、api/.env.example（JWT_SECRET、JWT_EXPIRY）、api/internal/handlers/login.go（LoginRequest/LoginResponse、Login(db, cfg)）、api/internal/handlers/login_test.go、api/main.go（註冊 POST /auth/login、啟動時要求 JWT_SECRET）、api/go.mod（github.com/golang-jwt/jwt/v5）。
+- **本地驗證**：`cd api && go mod tidy && go test ./...`（若遇 exec format error 可加 `GOOS=darwin GOARCH=arm64`）。
 
 ---
 

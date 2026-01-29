@@ -9,12 +9,13 @@ import (
 
 	"pdf_parser/api/internal/models"
 
-	"gorm.io/driver/sqlite"
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
 
 func testDB(t *testing.T) *gorm.DB {
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
 	}
@@ -24,9 +25,20 @@ func testDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func setupRouter(db *gorm.DB) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	v1 := r.Group("/api/v1")
+	{
+		auth := v1.Group("/auth")
+		auth.POST("/register", Register(db))
+	}
+	return r
+}
+
 func TestRegister_Success(t *testing.T) {
 	db := testDB(t)
-	handler := Register(db)
+	router := setupRouter(db)
 
 	body := RegisterRequest{Username: "alice", Email: "alice@example.com", Password: "secret123"}
 	raw, _ := json.Marshal(body)
@@ -34,7 +46,7 @@ func TestRegister_Success(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	router.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Errorf("status: got %d, want 201", rec.Code)
@@ -64,7 +76,7 @@ func TestRegister_Success(t *testing.T) {
 
 func TestRegister_MissingFields_400(t *testing.T) {
 	db := testDB(t)
-	handler := Register(db)
+	router := setupRouter(db)
 
 	tests := []struct {
 		name string
@@ -81,7 +93,7 @@ func TestRegister_MissingFields_400(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(raw))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
+			router.ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {
 				t.Errorf("status: got %d, want 400", rec.Code)
 			}
@@ -91,14 +103,14 @@ func TestRegister_MissingFields_400(t *testing.T) {
 
 func TestRegister_DuplicateUsername_409(t *testing.T) {
 	db := testDB(t)
-	handler := Register(db)
+	router := setupRouter(db)
 
 	body := RegisterRequest{Username: "bob", Email: "bob1@example.com", Password: "pass"}
 	raw, _ := json.Marshal(body)
 	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(raw))
 	req1.Header.Set("Content-Type", "application/json")
 	rec1 := httptest.NewRecorder()
-	handler.ServeHTTP(rec1, req1)
+	router.ServeHTTP(rec1, req1)
 	if rec1.Code != http.StatusCreated {
 		t.Fatalf("first register: got %d", rec1.Code)
 	}
@@ -108,7 +120,7 @@ func TestRegister_DuplicateUsername_409(t *testing.T) {
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(raw2))
 	req2.Header.Set("Content-Type", "application/json")
 	rec2 := httptest.NewRecorder()
-	handler.ServeHTTP(rec2, req2)
+	router.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusConflict {
 		t.Errorf("duplicate username: got %d, want 409", rec2.Code)
 	}
@@ -116,14 +128,14 @@ func TestRegister_DuplicateUsername_409(t *testing.T) {
 
 func TestRegister_DuplicateEmail_409(t *testing.T) {
 	db := testDB(t)
-	handler := Register(db)
+	router := setupRouter(db)
 
 	body := RegisterRequest{Username: "u1", Email: "same@example.com", Password: "pass"}
 	raw, _ := json.Marshal(body)
 	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(raw))
 	req1.Header.Set("Content-Type", "application/json")
 	rec1 := httptest.NewRecorder()
-	handler.ServeHTTP(rec1, req1)
+	router.ServeHTTP(rec1, req1)
 	if rec1.Code != http.StatusCreated {
 		t.Fatalf("first register: got %d", rec1.Code)
 	}
@@ -133,19 +145,20 @@ func TestRegister_DuplicateEmail_409(t *testing.T) {
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(raw2))
 	req2.Header.Set("Content-Type", "application/json")
 	rec2 := httptest.NewRecorder()
-	handler.ServeHTTP(rec2, req2)
+	router.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusConflict {
 		t.Errorf("duplicate email: got %d, want 409", rec2.Code)
 	}
 }
 
-func TestRegister_MethodNotAllowed(t *testing.T) {
+// TestRegister_GetReturnsError：註冊端點只註冊 POST；Gin 對未註冊的 method 回傳 404（無匹配路由），非 405。
+func TestRegister_GetReturnsError(t *testing.T) {
 	db := testDB(t)
-	handler := Register(db)
+	router := setupRouter(db)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/register", nil)
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("GET: got %d, want 405", rec.Code)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET: got %d, want 404", rec.Code)
 	}
 }

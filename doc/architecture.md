@@ -31,7 +31,7 @@
 | 層級 | 選型 | 理由（MVP 導向） |
 |------|------|------------------|
 | 前端 | React 18+、Tailwind、shadcn/ui | PRD 指定；shadcn 與 Tailwind 搭配成熟，利於快速 UI。 |
-| API 服務 | Go 1.22+、net/http（含 ServeMux） | PRD 指定；標準庫足夠，串流與並發支援佳。 |
+| API 服務 | Go 1.22+、**Gin** | PRD 指定 Go；實作採用 Gin（路由、middleware、JSON 綁定）。 |
 | 資料庫 | PostgreSQL、GORM | PRD 指定；關聯式足夠描述 user、pdf、page。 |
 | 即時進度 | **SSE（Server-Sent Events）** | 單向、實作簡單、瀏覽器原生支援；MVP 不需雙向，避免 WebSocket 連線管理。 |
 | PDF→圖 | 依實作語言：Go 用 `pdfcpu` 或 `unidoc`；或 Python `pdf2image` | 選一即可，以「逐頁、低記憶體」為優先。 |
