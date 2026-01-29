@@ -5,17 +5,19 @@ import (
 	"os"
 	"path/filepath"
 
+	"pdf_parser/api/internal/events"
 	"pdf_parser/api/internal/models"
 	"pdf_parser/api/internal/parser"
 	"pdf_parser/api/internal/repo"
 )
 
-// Pipeline 依序執行：PDF→圖、圖→文、寫檔與 DB、更新 pdf。
+// Pipeline 依序執行：PDF→圖、圖→文、寫檔與 DB、更新 pdf；可選註冊 Registry 以推送 SSE 進度。
 type Pipeline struct {
 	dataRoot string
 	pdfRepo  repo.PdfRepo
 	pageRepo repo.PageRepo
 	parser   parser.Parser
+	reg      *events.Registry
 }
 
 func New(dataRoot string, pdfRepo repo.PdfRepo, pageRepo repo.PageRepo, p parser.Parser) *Pipeline {
@@ -25,6 +27,11 @@ func New(dataRoot string, pdfRepo repo.PdfRepo, pageRepo repo.PageRepo, p parser
 		pageRepo: pageRepo,
 		parser:   p,
 	}
+}
+
+// SetRegistry 設定進度事件註冊，供 SSE 訂閱；nil 表示不推送。
+func (p *Pipeline) SetRegistry(reg *events.Registry) {
+	p.reg = reg
 }
 
 // Process 在背景處理單一 PDF：逐頁轉圖、圖→文、寫入 page_N.txt 與 DB、更新 pdf total_pages 與 status。
@@ -42,16 +49,10 @@ func (p *Pipeline) Process(pdfID string) {
 	pdf.Status = models.PDFStatusProcessing
 	_ = p.pdfRepo.Update(pdf)
 
-	imageFilenames, err := p.parser.PDFToImages(pdfPath, dir)
-	if err != nil {
-		pdf.Status = models.PDFStatusPending
-		_ = p.pdfRepo.Update(pdf)
-		return
-	}
-
-	for i, imgName := range imageFilenames {
-		pageIndex := i + 1
-		imagePath := filepath.Join(dir, imgName)
+	var lastPageIndex int
+	err = p.parser.PDFToImagesStream(pdfPath, dir, func(pageIndex int, imagePath string) error {
+		lastPageIndex = pageIndex
+		imgName := filepath.Base(imagePath)
 		text, _ := p.parser.ImageToText(imagePath)
 		txtName := fmt.Sprintf("page_%d.txt", pageIndex)
 		txtPath := filepath.Join(dir, txtName)
@@ -64,9 +65,30 @@ func (p *Pipeline) Process(pdfID string) {
 			TextPath:  txtName,
 		}
 		_ = p.pageRepo.Create(&page)
+
+		if p.reg != nil {
+			p.reg.Publish(pdfID, events.JobEvent{
+				Page: &events.PageEvent{
+					Page:      pageIndex,
+					ImagePath: imgName,
+					TextPath:  txtName,
+					Text:      text,
+				},
+				Done: false,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		pdf.Status = models.PDFStatusPending
+		_ = p.pdfRepo.Update(pdf)
+		return
 	}
 
-	pdf.TotalPages = len(imageFilenames)
+	if p.reg != nil {
+		p.reg.Publish(pdfID, events.JobEvent{Done: true})
+	}
+	pdf.TotalPages = lastPageIndex
 	pdf.Status = models.PDFStatusCompleted
 	_ = p.pdfRepo.Update(pdf)
 }

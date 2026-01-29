@@ -32,15 +32,13 @@ def pdf_to_images(pdf_path: str, out_dir: str) -> None:
         print(out, flush=True)
         sys.exit(1)
 
-    filenames = []
     for i, img in enumerate(images, start=1):
         name = f"page_{i}.png"
         path = os.path.join(out_dir, name)
         img.save(path, "PNG")
-        filenames.append(name)
+        print(json.dumps({"page": i, "filename": name}), flush=True)
 
-    out = json.dumps({"filenames": filenames}, ensure_ascii=False)
-    print(out, flush=True)
+    print(json.dumps({"done": True}), flush=True)
 
 
 def image_to_text(image_path: str) -> None:

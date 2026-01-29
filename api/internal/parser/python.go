@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -22,45 +23,87 @@ func NewPython(pythonExec, scriptPath string) *PythonParser {
 	return &PythonParser{PythonExec: pythonExec, ScriptPath: scriptPath}
 }
 
-type pdfToImagesOut struct {
-	Filenames []string `json:"filenames"`
-	Error     string   `json:"error"`
-}
-
 type imageToTextOut struct {
 	Text  string `json:"text"`
 	Error string `json:"error"`
 }
 
-func (p *PythonParser) PDFToImages(pdfPath, outDir string) ([]string, error) {
+func (p *PythonParser) PDFToImagesStream(pdfPath, outDir string, onPage func(pageIndex int, imagePath string) error) error {
 	absPdf, err := filepath.Abs(pdfPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	absOut, err := filepath.Abs(outDir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	cmd := exec.Command(p.PythonExec, p.ScriptPath, "pdf-to-images", "--pdf", absPdf, "--out", absOut)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("pdf-to-images stdout pipe: %w", err)
+	}
+	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		var out pdfToImagesOut
-		_ = json.Unmarshal(stdout.Bytes(), &out)
-		if out.Error != "" {
-			return nil, fmt.Errorf("pdf-to-images: %s", out.Error)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("pdf-to-images start: %w", err)
+	}
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		var obj map[string]interface{}
+		if err := json.Unmarshal(line, &obj); err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return fmt.Errorf("pdf-to-images invalid json: %w", err)
 		}
-		return nil, fmt.Errorf("pdf-to-images: %v: %s", err, stderr.String())
+		if errMsg, ok := obj["error"].(string); ok && errMsg != "" {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return fmt.Errorf("pdf-to-images: %s", errMsg)
+		}
+		if done, _ := obj["done"].(bool); done {
+			break
+		}
+		pageVal, okPage := obj["page"]
+		filenameVal, okFile := obj["filename"]
+		if !okPage || !okFile {
+			continue
+		}
+		page, _ := toInt(pageVal)
+		filename, _ := filenameVal.(string)
+		if page <= 0 || filename == "" {
+			continue
+		}
+		imagePath := filepath.Join(absOut, filename)
+		if err := onPage(page, imagePath); err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return err
+		}
 	}
-	var out pdfToImagesOut
-	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
-		return nil, fmt.Errorf("pdf-to-images: invalid json: %w", err)
+	if err := scanner.Err(); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return fmt.Errorf("pdf-to-images read: %w", err)
 	}
-	if out.Error != "" {
-		return nil, fmt.Errorf("pdf-to-images: %s", out.Error)
+	if err := cmd.Wait(); err != nil {
+		if stderr.Len() > 0 {
+			return fmt.Errorf("pdf-to-images: %v: %s", err, stderr.String())
+		}
+		return fmt.Errorf("pdf-to-images: %w", err)
 	}
-	return out.Filenames, nil
+	return nil
+}
+
+func toInt(v interface{}) (int, bool) {
+	switch x := v.(type) {
+	case float64:
+		return int(x), true
+	case int:
+		return x, true
+	default:
+		return 0, false
+	}
 }
 
 func (p *PythonParser) ImageToText(imagePath string) (string, error) {

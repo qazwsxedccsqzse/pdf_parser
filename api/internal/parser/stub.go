@@ -25,16 +25,16 @@ func NewStub() *Stub {
 	return &Stub{}
 }
 
-func (s *Stub) PDFToImages(pdfPath, outDir string) ([]string, error) {
+func (s *Stub) PDFToImagesStream(pdfPath, outDir string, onPage func(pageIndex int, imagePath string) error) error {
 	if _, err := os.Stat(pdfPath); err != nil {
-		return nil, err
+		return err
 	}
 	name := "page_1.png"
 	path := filepath.Join(outDir, name)
 	if err := os.WriteFile(path, minimalPNG, 0644); err != nil {
-		return nil, err
+		return err
 	}
-	return []string{name}, nil
+	return onPage(1, path)
 }
 
 func (s *Stub) ImageToText(imagePath string) (string, error) {

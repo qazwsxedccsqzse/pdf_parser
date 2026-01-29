@@ -115,7 +115,8 @@ As a 系統, I want 將 PDF 逐頁轉成圖片並呼叫解析服務取得每頁�
 - **And** 更新 pdf 的 total_pages、status；串流上傳與逐頁處理盡量控制記憶體使用（NFR1）
 
 **Story 2.2 實作紀錄（Dev Agent）**
-- **實作**：Page 模型（id, pdf_id, page_index, image_path, text_path, created_at）；PdfRepo 新增 GetByPdfID、Update；PDF status 新增 processing、completed；PageRepo.Create；Parser 介面（PDFToImages(pdfPath, outDir)、ImageToText(imagePath)）；Stub 實作：PDFToImages 產出一張佔位 page_1.png、ImageToText 回傳空字串；Pipeline.Process(pdfID)：載入 pdf、設 status=processing、呼叫 Parser.PDFToImages、逐頁呼叫 ImageToText、寫入 page_N.txt、建立 Page 紀錄、更新 pdf total_pages 與 status=completed；上傳 handler 在建立 pdf 紀錄後以 goroutine 啟動 pipeline.Process(pdfID)。
+- **實作**：Page 模型（id, pdf_id, page_index, image_path, text_path, created_at）；PdfRepo 新增 GetByPdfID、Update；PDF status 新增 processing、completed；PageRepo.Create；Parser 介面（**PDFToImagesStream**(pdfPath, outDir, onPage)、ImageToText(imagePath)）；Stub 實作：PDFToImagesStream 產出一張佔位 page_1.png 並呼叫 onPage(1, path)；Pipeline.Process(pdfID)：載入 pdf、設 status=processing、呼叫 **Parser.PDFToImagesStream**，在 onPage callback 內逐頁 ImageToText、寫入 page_N.txt、建立 Page 紀錄、Publish SSE（每頁即時推送）；stream 結束後更新 pdf total_pages 與 status=completed；上傳 handler 在建立 pdf 紀錄後以 goroutine 啟動 pipeline.Process(pdfID)。
+- **逐頁 SSE 更新**：Parser 改為 PDFToImagesStream(..., onPage)；每轉完一頁即呼叫 onPage，Pipeline 在 callback 內完成該頁圖→文、寫檔、DB、Publish SSE。Python parser.py 改為每頁輸出一行 NDJSON（{"page":i,"filename":"..."}），結束輸出 {"done":true}；PythonParser 以 stdout pipe 逐行讀取並呼叫 onPage。
 - **測試**：upload_test 傳入 nil pipeline 維持同步行為；testDBWithPDF 含 Page migration。
 - **檔案**：api/internal/models/page.go、api/internal/models/pdf.go（PDFStatusProcessing、PDFStatusCompleted）、api/internal/repo/pdf_repo.go（GetByPdfID、Update）、api/internal/repo/page_repo.go、api/internal/db/db.go（AutoMigrate Page）、api/internal/parser/parser.go、api/internal/parser/stub.go、api/internal/pipeline/pipeline.go、api/internal/handlers/upload.go（接受 pipeline、go pl.Process）、api/main.go（pageRepo、parser.NewStub、pipeline.New、Upload(cfg, pdfRepo, pl)）。
 - **本地驗證**：`cd api && go build ./... && go test ./...`。
@@ -133,6 +134,12 @@ As a 已登入用戶, I want 訂閱上傳任務的即時進度, So that 即時�
 - **When** 用戶呼叫 GET /api/v1/jobs/{job_id}/events（或 GET /api/v1/pdfs/{pdf_id}/events），且帶有效 JWT、為該 pdf 的擁有者
 - **Then** 回傳 SSE stream；每完成一頁推送一筆 event（如 { page, image_url, text }），image_url 為可存取該圖的 API URL；全部完成後送結束 event 並 close
 - **And** 提供 GET /api/v1/files/:user_id/:pdf_id/:filename 或等同 route 供前端與 list_pdf 取得圖片／文字檔（需驗證 JWT 與擁有權）
+
+**Story 2.3 實作紀錄（Dev Agent）**
+- **實作**：events.Registry（Subscribe/Publish）供 job 進度訂閱；Pipeline.SetRegistry(reg)，在 PDFToImagesStream 的 onPage callback 內每完成一頁即 Publish(PageEvent)、全部完成 Publish(DoneEvent)；GET /api/v1/jobs/:job_id/events 與 GET /api/v1/pdfs/:pdf_id/events 皆掛 RequireJWT，驗證 pdf 擁有者後 Subscribe，回傳 text/event-stream，每筆 event: page 含 page、image_url（由 request scheme+host 組 /api/v1/files/user_id/pdf_id/filename）、text，結束送 event: end 並 close；GET /api/v1/files/:user_id/:pdf_id/:filename 掛 RequireJWT，驗證 path user_id 與 JWT user_id 一致、filename 不含 ..、path 在 DATA_ROOT 下，以 c.FileAttachment 提供檔案。
+- **測試**：internal/handlers/job_events_test.go 涵蓋無 token 401、job 不存在 404、非擁有者 403、成功 SSE 收到 page 與 end、/pdfs/:pdf_id/events 路由；internal/handlers/files_test.go 涵蓋無 token 401、非擁有者 403、檔名含 .. 回傳 400、成功 200 與檔案內容。
+- **檔案**：api/internal/events/progress.go（Registry、PageEvent、DoneEvent、JobEvent）、api/internal/pipeline/pipeline.go（SetRegistry、Publish 每頁與 Done）、api/internal/handlers/job_events.go（JobEventsSSE、schemeHost）、api/internal/handlers/files.go（ServeFile）、api/internal/handlers/job_events_test.go、api/internal/handlers/files_test.go、api/main.go（reg、pl.SetRegistry、GET jobs/:job_id/events、GET pdfs/:pdf_id/events、GET files/:user_id/:pdf_id/:filename）。
+- **本地驗證**：`cd api && GOOS=darwin GOARCH=arm64 go test ./...`（若遇 exec format error 加 GOOS/GOARCH；若快取權限問題可加 GOCACHE=$(pwd)/.cache）。
 
 ---
 
