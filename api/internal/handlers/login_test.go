@@ -10,6 +10,7 @@ import (
 
 	"pdf_parser/api/internal/config"
 	"pdf_parser/api/internal/models"
+	"pdf_parser/api/internal/repo"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -35,14 +36,14 @@ func testLoginConfig() *config.Config {
 	}
 }
 
-func setupRouterWithLogin(db *gorm.DB, cfg *config.Config) *gin.Engine {
+func setupRouterWithLogin(userRepo repo.UserRepo, cfg *config.Config) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	v1 := r.Group("/api/v1")
 	{
 		auth := v1.Group("/auth")
-		auth.POST("/register", Register(db))
-		auth.POST("/login", Login(db, cfg))
+		auth.POST("/register", Register(userRepo))
+		auth.POST("/login", Login(userRepo, cfg))
 	}
 	return r
 }
@@ -82,7 +83,7 @@ func createInactiveUser(t *testing.T, db *gorm.DB, username, email, password str
 func TestLogin_Success_ByUsername(t *testing.T) {
 	db := testDBForLogin(t)
 	cfg := testLoginConfig()
-	router := setupRouterWithLogin(db, cfg)
+	router := setupRouterWithLogin(repo.NewUserRepo(db), cfg)
 	createActiveUser(t, db, "alice", "alice@example.com", "secret123")
 
 	body := LoginRequest{Username: "alice", Password: "secret123"}
@@ -108,7 +109,7 @@ func TestLogin_Success_ByUsername(t *testing.T) {
 func TestLogin_Success_ByEmail(t *testing.T) {
 	db := testDBForLogin(t)
 	cfg := testLoginConfig()
-	router := setupRouterWithLogin(db, cfg)
+	router := setupRouterWithLogin(repo.NewUserRepo(db), cfg)
 	createActiveUser(t, db, "bob", "bob@example.com", "pass456")
 
 	body := LoginRequest{Email: "bob@example.com", Password: "pass456"}
@@ -134,7 +135,7 @@ func TestLogin_Success_ByEmail(t *testing.T) {
 func TestLogin_UserNotFound_401(t *testing.T) {
 	db := testDBForLogin(t)
 	cfg := testLoginConfig()
-	router := setupRouterWithLogin(db, cfg)
+	router := setupRouterWithLogin(repo.NewUserRepo(db), cfg)
 
 	body := LoginRequest{Username: "nobody", Password: "any"}
 	raw, _ := json.Marshal(body)
@@ -152,7 +153,7 @@ func TestLogin_UserNotFound_401(t *testing.T) {
 func TestLogin_WrongPassword_401(t *testing.T) {
 	db := testDBForLogin(t)
 	cfg := testLoginConfig()
-	router := setupRouterWithLogin(db, cfg)
+	router := setupRouterWithLogin(repo.NewUserRepo(db), cfg)
 	createActiveUser(t, db, "alice", "alice@example.com", "correct")
 
 	body := LoginRequest{Username: "alice", Password: "wrong"}
@@ -171,7 +172,7 @@ func TestLogin_WrongPassword_401(t *testing.T) {
 func TestLogin_InactiveUser_403(t *testing.T) {
 	db := testDBForLogin(t)
 	cfg := testLoginConfig()
-	router := setupRouterWithLogin(db, cfg)
+	router := setupRouterWithLogin(repo.NewUserRepo(db), cfg)
 	createInactiveUser(t, db, "inactive", "inactive@example.com", "secret")
 
 	body := LoginRequest{Username: "inactive", Password: "secret"}
@@ -197,7 +198,7 @@ func TestLogin_InactiveUser_403(t *testing.T) {
 func TestLogin_MissingFields_400(t *testing.T) {
 	db := testDBForLogin(t)
 	cfg := testLoginConfig()
-	router := setupRouterWithLogin(db, cfg)
+	router := setupRouterWithLogin(repo.NewUserRepo(db), cfg)
 
 	tests := []struct {
 		name string
@@ -223,7 +224,7 @@ func TestLogin_MissingFields_400(t *testing.T) {
 func TestLogin_GetReturnsError(t *testing.T) {
 	db := testDBForLogin(t)
 	cfg := testLoginConfig()
-	router := setupRouterWithLogin(db, cfg)
+	router := setupRouterWithLogin(repo.NewUserRepo(db), cfg)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/login", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"pdf_parser/api/internal/models"
+	"pdf_parser/api/internal/repo"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -25,20 +26,20 @@ func testDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func setupRouter(db *gorm.DB) *gin.Engine {
+func setupRouter(userRepo repo.UserRepo) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	v1 := r.Group("/api/v1")
 	{
 		auth := v1.Group("/auth")
-		auth.POST("/register", Register(db))
+		auth.POST("/register", Register(userRepo))
 	}
 	return r
 }
 
 func TestRegister_Success(t *testing.T) {
 	db := testDB(t)
-	router := setupRouter(db)
+	router := setupRouter(repo.NewUserRepo(db))
 
 	body := RegisterRequest{Username: "alice", Email: "alice@example.com", Password: "secret123"}
 	raw, _ := json.Marshal(body)
@@ -76,7 +77,7 @@ func TestRegister_Success(t *testing.T) {
 
 func TestRegister_MissingFields_400(t *testing.T) {
 	db := testDB(t)
-	router := setupRouter(db)
+	router := setupRouter(repo.NewUserRepo(db))
 
 	tests := []struct {
 		name string
@@ -103,7 +104,7 @@ func TestRegister_MissingFields_400(t *testing.T) {
 
 func TestRegister_DuplicateUsername_409(t *testing.T) {
 	db := testDB(t)
-	router := setupRouter(db)
+	router := setupRouter(repo.NewUserRepo(db))
 
 	body := RegisterRequest{Username: "bob", Email: "bob1@example.com", Password: "pass"}
 	raw, _ := json.Marshal(body)
@@ -128,7 +129,7 @@ func TestRegister_DuplicateUsername_409(t *testing.T) {
 
 func TestRegister_DuplicateEmail_409(t *testing.T) {
 	db := testDB(t)
-	router := setupRouter(db)
+	router := setupRouter(repo.NewUserRepo(db))
 
 	body := RegisterRequest{Username: "u1", Email: "same@example.com", Password: "pass"}
 	raw, _ := json.Marshal(body)
@@ -154,7 +155,7 @@ func TestRegister_DuplicateEmail_409(t *testing.T) {
 // TestRegister_GetReturnsError：註冊端點只註冊 POST；Gin 對未註冊的 method 回傳 404（無匹配路由），非 405。
 func TestRegister_GetReturnsError(t *testing.T) {
 	db := testDB(t)
-	router := setupRouter(db)
+	router := setupRouter(repo.NewUserRepo(db))
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/register", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

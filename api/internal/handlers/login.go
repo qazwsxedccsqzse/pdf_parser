@@ -1,16 +1,17 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
 
 	"pdf_parser/api/internal/config"
 	"pdf_parser/api/internal/models"
+	"pdf_parser/api/internal/repo"
 )
 
 const (
@@ -27,7 +28,7 @@ type LoginResponse struct {
 	Token string `json:"token"`
 }
 
-func Login(db *gorm.DB, cfg *config.Config) gin.HandlerFunc {
+func Login(userRepo repo.UserRepo, cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req LoginRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -43,25 +44,20 @@ func Login(db *gorm.DB, cfg *config.Config) gin.HandlerFunc {
 			return
 		}
 
-		var user models.User
+		var user *models.User
+		var err error
 		if req.Username != "" {
-			if err := db.Where("username = ?", req.Username).First(&user).Error; err != nil {
-				if err == gorm.ErrRecordNotFound {
-					c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
-					return
-				}
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to find user"})
-				return
-			}
+			user, err = userRepo.FindByUsername(req.Username)
 		} else {
-			if err := db.Where("email = ?", req.Email).First(&user).Error; err != nil {
-				if err == gorm.ErrRecordNotFound {
-					c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
-					return
-				}
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to find user"})
+			user, err = userRepo.FindByEmail(req.Email)
+		}
+		if err != nil {
+			if errors.Is(err, repo.ErrNotFound) {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 				return
 			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to find user"})
+			return
 		}
 
 		if user.State == models.UserStateInactive {

@@ -74,6 +74,12 @@ As a 已登入用戶, I want 可登出並以 JWT 存取受保護 API, So that �
 - **And** 需權限的 route 使用 middleware：驗證 Authorization Bearer JWT、解出 user_id、查 DB 確認 user.state==1
 - **Then** JWT 無效或過期回傳 401；state!=1 回傳 403；通過則放行至 handler
 
+**Story 1.3 實作紀錄（Dev Agent）**
+- **實作**：POST /api/v1/auth/logout **需通過 RequireJWT**（與 /me 同），僅已登入用戶可呼叫登出，middleware 解出 user_id 後放行至 handler，handler 回傳 200（前端丟棄 token，未實作黑名單）；middleware RequireJWT(userRepo, cfg)：讀取 Authorization Bearer、以 JWT_SECRET 驗證 JWT（HS256）、解出 sub 為 user_id、經 repo 查 DB 確認 user 存在且 state==1；無/無效/過期 token 回傳 401；state!=1 回傳 403；通過則 c.Set(UserIDKey, userID) 並放行。受保護路由：GET /api/v1/me、POST /api/v1/auth/logout 皆掛 RequireJWT。
+- **測試**：internal/handlers/logout_test.go（**無 token 呼叫 /auth/logout 回傳 401**；帶有效 JWT 呼叫 /auth/logout 回傳 200）；internal/handlers/me_test.go（setupRouterWithAuth 含 Register/Login、**Logout 與 GET /me 皆掛 RequireJWT**）；涵蓋：/me 無 token 401、無效 token 401、過期 token 401、active 用戶 200 + user_id、inactive 用戶 403。
+- **檔案**：api/internal/middleware/auth.go（UserIDKey、RequireJWT）、api/internal/handlers/logout.go、api/internal/handlers/me.go、api/internal/handlers/logout_test.go、api/internal/handlers/me_test.go、api/main.go（**POST /auth/logout 與 GET /me 皆為 RequireJWT + handler**）。
+- **本地驗證**：`cd api && go test ./...`（若遇 exec format error 可加 `GOOS=darwin GOARCH=arm64`；若快取權限問題可加 `GOCACHE=$(pwd)/.cache`）。
+
 ---
 
 ## Story 2.1: 後端—串流上傳 API 與儲存目錄

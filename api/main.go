@@ -6,6 +6,8 @@ import (
 	"pdf_parser/api/internal/config"
 	"pdf_parser/api/internal/db"
 	"pdf_parser/api/internal/handlers"
+	"pdf_parser/api/internal/middleware"
+	"pdf_parser/api/internal/repo"
 
 	"github.com/gin-gonic/gin"
 )
@@ -23,13 +25,17 @@ func main() {
 	if err != nil {
 		log.Fatalf("db: %v", err)
 	}
+	userRepo := repo.NewUserRepo(gormDB)
 
 	router := gin.Default()
 	v1 := router.Group("/api/v1")
 	{
 		auth := v1.Group("/auth")
-		auth.POST("/register", handlers.Register(gormDB))
-		auth.POST("/login", handlers.Login(gormDB, cfg))
+		auth.POST("/register", handlers.Register(userRepo))
+		auth.POST("/login", handlers.Login(userRepo, cfg))
+		auth.POST("/logout", middleware.RequireJWT(userRepo, cfg), handlers.Logout())
+
+		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), handlers.Me())
 	}
 
 	addr := ":8080"

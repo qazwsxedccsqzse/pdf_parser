@@ -5,9 +5,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
 
 	"pdf_parser/api/internal/models"
+	"pdf_parser/api/internal/repo"
 )
 
 const (
@@ -24,7 +24,7 @@ type RegisterResponse struct {
 	ID uint `json:"id"`
 }
 
-func Register(db *gorm.DB) gin.HandlerFunc {
+func Register(userRepo repo.UserRepo) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req RegisterRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -37,14 +37,21 @@ func Register(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		var exists int64
-		db.Model(&models.User{}).Where("username = ?", req.Username).Limit(1).Count(&exists)
-		if exists > 0 {
+		exists, err := userRepo.ExistsByUsername(req.Username)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check username"})
+			return
+		}
+		if exists {
 			c.JSON(http.StatusConflict, gin.H{"error": "username already taken"})
 			return
 		}
-		db.Model(&models.User{}).Where("email = ?", req.Email).Limit(1).Count(&exists)
-		if exists > 0 {
+		exists, err = userRepo.ExistsByEmail(req.Email)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check email"})
+			return
+		}
+		if exists {
 			c.JSON(http.StatusConflict, gin.H{"error": "email already taken"})
 			return
 		}
@@ -61,7 +68,7 @@ func Register(db *gorm.DB) gin.HandlerFunc {
 			PasswordHash: string(hash),
 			State:        models.UserStateInactive,
 		}
-		if err := db.Create(&user).Error; err != nil {
+		if err := userRepo.Create(&user); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create user"})
 			return
 		}
