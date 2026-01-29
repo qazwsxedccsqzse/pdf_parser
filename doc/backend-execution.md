@@ -94,6 +94,12 @@ As a 已登入用戶, I want 以串流方式上傳 PDF, So that 不需先將整�
 - **Then** 在 {DATA_ROOT}/{user_id}/{pdf_id}/ 建立目錄（pdf_id 由 API 產生），將 PDF 寫入該目錄（如 original.pdf）
 - **And** 建立 pdf 紀錄（user_id、filename、total_pages 待解析後更新、status=pending），回傳 202 與 { pdf_id, job_id }；若設定 MAX_FILE_SIZE_MB 則超過回傳 413；支援使用者重試
 
+**Story 2.1 實作紀錄（Dev Agent）**
+- **實作**：config 新增 DATA_ROOT（必填）、MAX_FILE_SIZE_MB（選填，0=不限制）；PDF 模型（id, user_id, pdf_id UUID, filename, total_pages=0, status=pending, created_at）；PdfRepo.Create；POST /api/v1/pdfs/upload 需 RequireJWT，multipart form file key "file"，在 {DATA_ROOT}/{user_id}/{pdf_id}/ 建立目錄、寫入 original.pdf，建立 pdf 紀錄，回傳 202 與 { pdf_id, job_id }（job_id 與 pdf_id 相同）；MAX_FILE_SIZE_MB>0 時以 io.LimitReader 限制寫入，超過回傳 413；無 DATA_ROOT 回傳 500；無 token 401；無檔案 400。
+- **測試**：internal/handlers/upload_test.go（testDBWithPDF 含 User+PDF migration、setupRouterWithUpload 含 upload）；涵蓋：成功上傳 202 + pdf_id/job_id、目錄與 original.pdf 存在、DB 有 pdf 紀錄；無 token 401；無 file 欄位 400；MAX_FILE_SIZE_MB=1 且檔>1MB 回傳 413。
+- **檔案**：api/internal/config/config.go（DataRoot、MaxFileSizeMB）、api/.env.example（DATA_ROOT、MAX_FILE_SIZE_MB）、api/internal/models/pdf.go、api/internal/repo/pdf_repo.go、api/internal/db/db.go（AutoMigrate PDF）、api/internal/handlers/upload.go、api/internal/handlers/upload_test.go、api/main.go（DATA_ROOT 必填、pdfRepo、POST /pdfs/upload + RequireJWT）、api/go.mod（github.com/google/uuid）。
+- **本地驗證**：`cd api && go mod tidy && go test ./...`（若遇 exec format error 可加 `GOOS=darwin GOARCH=arm64`；若快取權限問題可加 `GOCACHE=$(pwd)/.cache`）。
+
 ---
 
 ## Story 2.2: 後端—逐頁轉圖與解析服務整合

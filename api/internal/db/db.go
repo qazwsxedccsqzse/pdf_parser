@@ -14,8 +14,8 @@ func New(databaseURL string) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&models.User{}); err != nil {
-		log.Printf("AutoMigrate users: %v", err)
+	if err := db.AutoMigrate(&models.User{}, &models.PDF{}); err != nil {
+		log.Printf("AutoMigrate: %v", err)
 		return nil, err
 	}
 	return db, nil

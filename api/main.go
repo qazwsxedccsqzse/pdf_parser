@@ -26,6 +26,7 @@ func main() {
 		log.Fatalf("db: %v", err)
 	}
 	userRepo := repo.NewUserRepo(gormDB)
+	pdfRepo := repo.NewPdfRepo(gormDB)
 
 	router := gin.Default()
 	v1 := router.Group("/api/v1")
@@ -36,6 +37,8 @@ func main() {
 		auth.POST("/logout", middleware.RequireJWT(userRepo, cfg), handlers.Logout())
 
 		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), handlers.Me())
+
+		v1.POST("/pdfs/upload", middleware.RequireJWT(userRepo, cfg), handlers.Upload(cfg, pdfRepo))
 	}
 
 	addr := ":8080"
