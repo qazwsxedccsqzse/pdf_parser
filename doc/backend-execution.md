@@ -114,6 +114,12 @@ As a 系統, I want 將 PDF 逐頁轉成圖片並呼叫解析服務取得每頁�
 - **Then** 每頁轉完後呼叫圖→文服務（Python OpenAI 多模態），取得文字後寫入 {pdf_id}/page_{N}.txt 與 DB page 紀錄；不標「解析失敗」，僅結果較不精準
 - **And** 更新 pdf 的 total_pages、status；串流上傳與逐頁處理盡量控制記憶體使用（NFR1）
 
+**Story 2.2 實作紀錄（Dev Agent）**
+- **實作**：Page 模型（id, pdf_id, page_index, image_path, text_path, created_at）；PdfRepo 新增 GetByPdfID、Update；PDF status 新增 processing、completed；PageRepo.Create；Parser 介面（PDFToImages(pdfPath, outDir)、ImageToText(imagePath)）；Stub 實作：PDFToImages 產出一張佔位 page_1.png、ImageToText 回傳空字串；Pipeline.Process(pdfID)：載入 pdf、設 status=processing、呼叫 Parser.PDFToImages、逐頁呼叫 ImageToText、寫入 page_N.txt、建立 Page 紀錄、更新 pdf total_pages 與 status=completed；上傳 handler 在建立 pdf 紀錄後以 goroutine 啟動 pipeline.Process(pdfID)。
+- **測試**：upload_test 傳入 nil pipeline 維持同步行為；testDBWithPDF 含 Page migration。
+- **檔案**：api/internal/models/page.go、api/internal/models/pdf.go（PDFStatusProcessing、PDFStatusCompleted）、api/internal/repo/pdf_repo.go（GetByPdfID、Update）、api/internal/repo/page_repo.go、api/internal/db/db.go（AutoMigrate Page）、api/internal/parser/parser.go、api/internal/parser/stub.go、api/internal/pipeline/pipeline.go、api/internal/handlers/upload.go（接受 pipeline、go pl.Process）、api/main.go（pageRepo、parser.NewStub、pipeline.New、Upload(cfg, pdfRepo, pl)）。
+- **本地驗證**：`cd api && go build ./... && go test ./...`。
+
 ---
 
 ## Story 2.3: 後端—SSE 即時進度與檔案 URL

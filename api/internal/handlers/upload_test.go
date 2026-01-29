@@ -26,7 +26,7 @@ func testDBWithPDF(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.PDF{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.PDF{}, &models.Page{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db
@@ -48,7 +48,7 @@ func setupRouterWithUpload(dataRoot string, maxFileSizeMB int, userRepo repo.Use
 		auth.POST("/login", Login(userRepo, cfg))
 		auth.POST("/logout", middleware.RequireJWT(userRepo, cfg), Logout())
 		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), Me())
-		v1.POST("/pdfs/upload", middleware.RequireJWT(userRepo, cfg), Upload(uploadCfg, pdfRepo))
+		v1.POST("/pdfs/upload", middleware.RequireJWT(userRepo, cfg), Upload(uploadCfg, pdfRepo, nil))
 	}
 	return r
 }

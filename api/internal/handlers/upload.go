@@ -13,6 +13,7 @@ import (
 	"pdf_parser/api/internal/config"
 	"pdf_parser/api/internal/middleware"
 	"pdf_parser/api/internal/models"
+	"pdf_parser/api/internal/pipeline"
 	"pdf_parser/api/internal/repo"
 )
 
@@ -26,7 +27,7 @@ type UploadResponse struct {
 	JobID string `json:"job_id"`
 }
 
-func Upload(cfg *config.Config, pdfRepo repo.PdfRepo) gin.HandlerFunc {
+func Upload(cfg *config.Config, pdfRepo repo.PdfRepo, pl *pipeline.Pipeline) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if cfg.DataRoot == "" {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "DATA_ROOT not configured"})
@@ -123,6 +124,10 @@ func Upload(cfg *config.Config, pdfRepo repo.PdfRepo) gin.HandlerFunc {
 			os.Remove(dir)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create record"})
 			return
+		}
+
+		if pl != nil {
+			go pl.Process(pdfID)
 		}
 
 		c.JSON(http.StatusAccepted, UploadResponse{PdfID: pdfID, JobID: pdfID})

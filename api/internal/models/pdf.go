@@ -5,7 +5,9 @@ import (
 )
 
 const (
-	PDFStatusPending = "pending"
+	PDFStatusPending    = "pending"
+	PDFStatusProcessing = "processing"
+	PDFStatusCompleted  = "completed"
 )
 
 type PDF struct {

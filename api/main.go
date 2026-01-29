@@ -2,11 +2,15 @@ package main
 
 import (
 	"log"
+	"os"
+	"path/filepath"
 
 	"pdf_parser/api/internal/config"
 	"pdf_parser/api/internal/db"
 	"pdf_parser/api/internal/handlers"
 	"pdf_parser/api/internal/middleware"
+	"pdf_parser/api/internal/parser"
+	"pdf_parser/api/internal/pipeline"
 	"pdf_parser/api/internal/repo"
 
 	"github.com/gin-gonic/gin"
@@ -27,6 +31,18 @@ func main() {
 	}
 	userRepo := repo.NewUserRepo(gormDB)
 	pdfRepo := repo.NewPdfRepo(gormDB)
+	pageRepo := repo.NewPageRepo(gormDB)
+
+	var p parser.Parser = parser.NewStub()
+	if cfg.ParserScriptPath != "" {
+		abs, err := filepath.Abs(cfg.ParserScriptPath)
+		if err == nil {
+			if _, err := os.Stat(abs); err == nil {
+				p = parser.NewPython(cfg.ParserPython, abs)
+			}
+		}
+	}
+	pl := pipeline.New(cfg.DataRoot, pdfRepo, pageRepo, p)
 
 	router := gin.Default()
 	v1 := router.Group("/api/v1")
@@ -38,7 +54,7 @@ func main() {
 
 		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), handlers.Me())
 
-		v1.POST("/pdfs/upload", middleware.RequireJWT(userRepo, cfg), handlers.Upload(cfg, pdfRepo))
+		v1.POST("/pdfs/upload", middleware.RequireJWT(userRepo, cfg), handlers.Upload(cfg, pdfRepo, pl))
 	}
 
 	addr := ":8080"
