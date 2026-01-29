@@ -29,8 +29,8 @@ func setupRouterWithJobEvents(userRepo repo.UserRepo, pdfRepo repo.PdfRepo, reg 
 		auth.POST("/login", Login(userRepo, cfg))
 		auth.POST("/logout", middleware.RequireJWT(userRepo, cfg), Logout())
 		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), Me())
-		v1.GET("/jobs/:job_id/events", middleware.RequireJWT(userRepo, cfg), JobEventsSSE(pdfRepo, reg))
-		v1.GET("/pdfs/:pdf_id/events", middleware.RequireJWT(userRepo, cfg), JobEventsSSE(pdfRepo, reg))
+		v1.GET("/jobs/:job_id/events", middleware.RequireJWT(userRepo, cfg), JobEventsSSE(cfg, pdfRepo, reg))
+		v1.GET("/pdfs/:id/events", middleware.RequireJWT(userRepo, cfg), JobEventsSSE(cfg, pdfRepo, reg))
 	}
 	return r
 }

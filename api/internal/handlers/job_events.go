@@ -1,28 +1,35 @@
 package handlers
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
+	"pdf_parser/api/internal/config"
 	"pdf_parser/api/internal/events"
 	"pdf_parser/api/internal/middleware"
 	"pdf_parser/api/internal/repo"
 )
 
 // JobEventsSSE 回傳 SSE stream：每完成一頁推送 { page, image_url, text }，全部完成後送 end 並 close。
-// 路由可為 GET /jobs/:job_id/events 或 GET /pdfs/:pdf_id/events，job_id 與 pdf_id 同義。
-func JobEventsSSE(pdfRepo repo.PdfRepo, reg *events.Registry) gin.HandlerFunc {
+// image_url 為讀取磁碟檔案後轉成的 data URL；讀檔失敗時為空字串。
+// 路由可為 GET /jobs/:job_id/events 或 GET /pdfs/:id/events（此處 :id 為 pdf_id uuid）。
+func JobEventsSSE(cfg *config.Config, pdfRepo repo.PdfRepo, reg *events.Registry) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		jobID := c.Param("job_id")
 		if jobID == "" {
-			jobID = c.Param("pdf_id")
+			jobID = c.Param("id") // GET /pdfs/:id/events
 		}
 		if jobID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "missing job_id or pdf_id"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "missing job_id or pdf id"})
 			return
 		}
 
@@ -61,7 +68,6 @@ func JobEventsSSE(pdfRepo repo.PdfRepo, reg *events.Registry) gin.HandlerFunc {
 		c.Status(http.StatusOK)
 		c.Writer.Flush()
 
-		baseURL := schemeHost(c.Request)
 		userIDStr := strconv.FormatUint(uint64(userID), 10)
 
 		for ev := range ch {
@@ -73,7 +79,7 @@ func JobEventsSSE(pdfRepo repo.PdfRepo, reg *events.Registry) gin.HandlerFunc {
 			if ev.Page == nil {
 				continue
 			}
-			imageURL := baseURL + "/api/v1/files/" + userIDStr + "/" + jobID + "/" + ev.Page.ImagePath
+			imageURL := buildImageDataURL(cfg, userIDStr, jobID, ev.Page.ImagePath)
 			payload := map[string]interface{}{
 				"page":      ev.Page.Page,
 				"image_url": imageURL,
@@ -84,6 +90,31 @@ func JobEventsSSE(pdfRepo repo.PdfRepo, reg *events.Registry) gin.HandlerFunc {
 			c.Writer.Flush()
 		}
 	}
+}
+
+func buildImageDataURL(cfg *config.Config, userIDStr, jobID, imagePath string) string {
+	if cfg == nil || cfg.DataRoot == "" {
+		return ""
+	}
+	filename := imagePath
+	if strings.Contains(filename, "..") || filepath.Clean(filename) != filename {
+		return ""
+	}
+	dir := filepath.Join(cfg.DataRoot, userIDStr, jobID)
+	fullPath := filepath.Join(dir, filename)
+	rel, err := filepath.Rel(dir, fullPath)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return ""
+	}
+	data, err := os.ReadFile(fullPath)
+	if err != nil {
+		return ""
+	}
+	mimeType := mime.TypeByExtension(filepath.Ext(filename))
+	if mimeType == "" {
+		mimeType = "image/png"
+	}
+	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
 func schemeHost(r *http.Request) string {

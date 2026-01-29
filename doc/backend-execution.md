@@ -212,6 +212,11 @@ As a MCP 客戶端（如 AI 助理）, I want 傳入用戶 JWT 後呼叫 list_pd
 - **When** 客戶端呼叫 list_pdf 工具 → 回傳該 user_id 下所有 PDF，每筆含：pdf id、檔名、頁數、所有圖片網址列表、所有文字檔案網址列表（順序與頁序一致）；URL 可為 API 的 file serving route 或 MCP 可解析的基底 URL
 - **And** JWT 無效或過期則拒絕工具呼叫
 
+**Story 5.1 實作紀錄（Dev Agent）**
+- **實作**：MCP Server 使用 **FastMCP**（mcp.server.fastmcp.FastMCP），Python 獨立行程。讀取 JWT_SECRET（與 API 一致）、API_BASE_URL（Go API 基底 URL）；**list_pdf** 工具接受參數 token（JWT），以 PyJWT HS256 驗證、解出 sub 為 user_id；驗證失敗或過期則 raise ValueError，拒絕工具呼叫。成功後以 Authorization: Bearer &lt;token&gt; 呼叫 GET /api/v1/pdfs 取得列表，再對每筆 GET /api/v1/pdfs/:id 取得 image_urls、text_urls（API 已回傳完整 URL），回傳 list of { id, filename, total_pages, image_urls, text_urls }。transport 使用 stdio（`mcp.run(transport="stdio")`），供 Cursor／MCP 客戶端連線。
+- **檔案**：mcp_server/server.py（FastMCP、_verify_token、list_pdf tool、dotenv 載入 .env）、mcp_server/requirements.txt（mcp、PyJWT、requests）、mcp_server/.env.example（JWT_SECRET、API_BASE_URL）、mcp_server/.gitignore。
+- **執行**：`cd mcp_server && python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`，設定 .env 後 `python server.py`（stdio）；或 `uv run server.py`。MCP 客戶端需將 list_pdf 的 token 參數傳入用戶 JWT。
+
 ---
 
 *完整 Epics 與 Stories 見 [doc/epics.md](epics.md)。前端執行清單見 [doc/frontend-execution.md](frontend-execution.md)。*

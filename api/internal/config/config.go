@@ -14,10 +14,12 @@ const (
 	EnvMaxFileSizeMB    = "MAX_FILE_SIZE_MB"
 	EnvParserScriptPath = "PARSER_SCRIPT_PATH"
 	EnvParserPython     = "PARSER_PYTHON"
+	EnvCORSOrigin       = "CORS_ORIGIN"
 
 	DefaultJWTExpiry    = 24 * time.Hour
 	DefaultDataRoot     = "public"
 	DefaultParserPython = "python3"
+	DefaultCORSOrigin   = "http://localhost:3000"
 )
 
 type Config struct {
@@ -28,6 +30,7 @@ type Config struct {
 	MaxFileSizeMB    int
 	ParserScriptPath string
 	ParserPython     string
+	CORSOrigin       string
 }
 
 func Load() *Config {
@@ -51,6 +54,10 @@ func Load() *Config {
 	if parserPython == "" {
 		parserPython = DefaultParserPython
 	}
+	corsOrigin := os.Getenv(EnvCORSOrigin)
+	if corsOrigin == "" {
+		corsOrigin = DefaultCORSOrigin
+	}
 	return &Config{
 		DatabaseURL:      os.Getenv(EnvDatabaseURL),
 		JWTSecret:        os.Getenv(EnvJWTSecret),
@@ -59,5 +66,6 @@ func Load() *Config {
 		MaxFileSizeMB:    maxMB,
 		ParserScriptPath: os.Getenv(EnvParserScriptPath),
 		ParserPython:     parserPython,
+		CORSOrigin:       corsOrigin,
 	}
 }

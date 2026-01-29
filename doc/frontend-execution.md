@@ -56,4 +56,42 @@ As a 已登入用戶, I want 看到我所有已轉換的 PDF 列表，並點擊�
 
 ---
 
+## Dev Agent Record
+
+### Story 1.4（已完成）
+- **實作**：Next.js 16 App Router、Tailwind、shadcn 風格 UI（Button、Input、Label、Card）。API base URL 由 `NEXT_PUBLIC_API_BASE_URL` 設定（`.env.example`）。註冊頁 `POST /api/v1/auth/register`，成功顯示「註冊成功，請聯絡管理員啟用帳號」。登入頁 `POST /api/v1/auth/login`，成功儲存 token 至 localStorage 並導向 `/upload`；403 顯示「帳號未啟用，請聯絡管理員」；401 顯示帳密錯誤。導覽列提供登出按鈕，登出時呼叫 `POST /api/v1/auth/logout`、清除 token、導向 `/login`。
+- **決策**：JWT 存 localStorage；需登入頁面以 `AuthGuard` 客戶端檢查 token 並未登入時導向 `/login`。SSE 因瀏覽器 `EventSource` 無法帶自訂 header，改以 `fetch` 串流解析 SSE 並帶 `Authorization: Bearer`。
+
+### Story 2.4（已完成）
+- **實作**：上傳頁 `/upload` 以 multipart `POST /api/v1/pdfs/upload` 上傳 PDF，取得 `job_id` 後以 `subscribeJobEvents` 訂閱 `GET /api/v1/jobs/:job_id/events`（fetch + 串流解析）。每筆 `page` 事件更新 UI：目前第 N 頁、進度條、該頁圖片、該頁轉譯文字。`end` 事件顯示「處理完成」；錯誤顯示錯誤訊息。提供「再傳一次」重試。
+- **決策**：總頁數由已收到之最大 `page` 推估；完成時進度條以最後一頁為 100%。
+
+### Story 3.2（已完成）
+- **實作**：PDF 列表頁 `/pdfs` 呼叫 `GET /api/v1/pdfs`，以 Card 列表呈現檔名、頁數、建立時間、狀態，點擊導向 `/pdfs/[id]`。詳情頁 `GET /api/v1/pdfs/:id` 顯示該 PDF 所有頁圖片與對應文字（依頁序）；文字檔以 fetch 帶 JWT 取得內容。
+- **決策**：詳情頁圖片使用 `<img>`（API 回傳完整 URL）；文字以 `text_urls` 再請求並帶 Authorization。
+
+### File List（變更檔案）
+
+| 檔案 | 說明 |
+|------|------|
+| `frontend/.env.example` | API base URL 範例 |
+| `frontend/src/lib/api.ts` | API 基底、token、register/login/logout/me、upload、listPdfs、getPdfDetail、subscribeJobEvents |
+| `frontend/src/lib/utils.ts` | 既有（shadcn cn） |
+| `frontend/src/components/ui/button.tsx` | 新增 |
+| `frontend/src/components/ui/input.tsx` | 新增 |
+| `frontend/src/components/ui/label.tsx` | 新增 |
+| `frontend/src/components/ui/card.tsx` | 新增 |
+| `frontend/src/components/nav.tsx` | 導覽、登出、登入／註冊連結 |
+| `frontend/src/components/auth-guard.tsx` | 需登入頁面導向 /login |
+| `frontend/src/app/layout.tsx` | 加入 Nav、metadata、lang=zh-TW |
+| `frontend/src/app/page.tsx` | 首頁、登入／註冊連結 |
+| `frontend/src/app/(auth)/register/page.tsx` | 註冊表單 |
+| `frontend/src/app/(auth)/login/page.tsx` | 登入表單 |
+| `frontend/src/app/upload/page.tsx` | 上傳頁（AuthGuard + UploadForm） |
+| `frontend/src/app/upload/upload-form.tsx` | 上傳表單與 SSE 進度 UI |
+| `frontend/src/app/pdfs/page.tsx` | PDF 列表頁 |
+| `frontend/src/app/pdfs/[id]/page.tsx` | PDF 詳情頁（含 TextContent 取文字） |
+
+---
+
 *完整 Epics 與 Stories 見 [doc/epics.md](epics.md)。後端執行清單見 [doc/backend-execution.md](backend-execution.md)。*

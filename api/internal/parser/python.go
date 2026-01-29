@@ -65,11 +65,14 @@ func (p *PythonParser) PDFToImagesStream(pdfPath, outDir string, onPage func(pag
 		if done, _ := obj["done"].(bool); done {
 			break
 		}
+
+		// 這裡必須跟 python 的 parser.py 的 pdf-to-images 的 output 格式一致
 		pageVal, okPage := obj["page"]
 		filenameVal, okFile := obj["filename"]
 		if !okPage || !okFile {
 			continue
 		}
+
 		page, _ := toInt(pageVal)
 		filename, _ := filenameVal.(string)
 		if page <= 0 || filename == "" {

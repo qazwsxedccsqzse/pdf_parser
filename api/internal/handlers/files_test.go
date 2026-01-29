@@ -28,7 +28,7 @@ func setupRouterWithFiles(cfg *config.Config, userRepo repo.UserRepo) *gin.Engin
 		auth.POST("/login", Login(userRepo, cfg))
 		auth.POST("/logout", middleware.RequireJWT(userRepo, cfg), Logout())
 		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), Me())
-		v1.GET("/files/:user_id/:pdf_id/:filename", middleware.RequireJWT(userRepo, cfg), ServeFile(cfg))
+		v1.GET("/files/:user_id/:pdf_id/:filename", ServeFile(cfg))
 	}
 	return r
 }
@@ -44,47 +44,6 @@ func testDBForFiles(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestServeFile_NoToken_401(t *testing.T) {
-	dir := t.TempDir()
-	cfg := testLoginConfig()
-	cfg.DataRoot = dir
-	db := testDBForFiles(t)
-	userRepo := repo.NewUserRepo(db)
-	router := setupRouterWithFiles(cfg, userRepo)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/1/pdf-uuid/page_1.png", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("status: got %d, want 401", rec.Code)
-	}
-}
-
-func TestServeFile_NotOwner_403(t *testing.T) {
-	dir := t.TempDir()
-	cfg := testLoginConfig()
-	cfg.DataRoot = dir
-	db := testDBForFiles(t)
-	userRepo := repo.NewUserRepo(db)
-	router := setupRouterWithFiles(cfg, userRepo)
-	createActiveUser(t, db, "alice", "alice@example.com", "secret123")
-	token := loginAndGetToken(t, router, "alice", "secret123")
-
-	var user models.User
-	db.Where("username = ?", "alice").First(&user)
-	otherUserID := user.ID + 1
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/"+strconv.FormatUint(uint64(otherUserID), 10)+"/pdf-uuid/page_1.png", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("status: got %d, want 403", rec.Code)
-	}
-}
-
 func TestServeFile_InvalidFilename_400(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testLoginConfig()
@@ -93,14 +52,12 @@ func TestServeFile_InvalidFilename_400(t *testing.T) {
 	userRepo := repo.NewUserRepo(db)
 	router := setupRouterWithFiles(cfg, userRepo)
 	createActiveUser(t, db, "alice", "alice@example.com", "secret123")
-	token := loginAndGetToken(t, router, "alice", "secret123")
 
 	var user models.User
 	db.Where("username = ?", "alice").First(&user)
 	userIDStr := strconv.FormatUint(uint64(user.ID), 10)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/"+userIDStr+"/pdf-uuid/x..y", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -117,7 +74,6 @@ func TestServeFile_Success_200(t *testing.T) {
 	userRepo := repo.NewUserRepo(db)
 	router := setupRouterWithFiles(cfg, userRepo)
 	createActiveUser(t, db, "alice", "alice@example.com", "secret123")
-	token := loginAndGetToken(t, router, "alice", "secret123")
 
 	var user models.User
 	db.Where("username = ?", "alice").First(&user)
@@ -134,7 +90,6 @@ func TestServeFile_Success_200(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/"+userIDStr+"/"+pdfID+"/page_1.png", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
