@@ -154,6 +154,12 @@ As a 已登入用戶, I want 取得我的 PDF 列表與單一 PDF 詳情（含�
 - **When** 呼叫 GET /api/v1/pdfs → 回傳該 user_id 下所有 pdf 列表，每筆含 id、filename、total_pages、created_at（及可選 status）
 - **When** 呼叫 GET /api/v1/pdfs/:id，且 id 屬於該用戶 → 回傳該 PDF 的 id、filename、total_pages、各頁 image_url 列表、各頁 text_url 列表（順序與頁序一致），與 PRD/架構 list_pdf 格式對齊
 
+**Story 3.1 實作紀錄（Dev Agent）**
+- **實作**：PdfRepo 新增 GetByID(id)、ListByUserID(userID)（Order created_at DESC）；PageRepo 新增 ListByPdfID(pdfID)（Order page_index ASC）。GET /api/v1/pdfs 掛 RequireJWT，取 user_id，ListByUserID，回傳 200 與 { pdfs: [{ id, filename, total_pages, status, created_at }] }。GET /api/v1/pdfs/:id 掛 RequireJWT，解析 :id 為 uint，GetByID，驗證 pdf.UserID == user_id（否則 403），ListByPdfID(pdf.ID)，以 request scheme+host 組 baseURL，回傳 { id, filename, total_pages, image_urls, text_urls }（image_urls/text_urls 為 /api/v1/files/user_id/pdf_id/filename 列表，順序與頁序一致）。
+- **測試**：internal/handlers/pdfs_test.go 涵蓋 ListPDFs 無 token 401、成功 200 且 pdfs 含兩筆（DESC 序）；GetPDFDetail 無 token 401、id 不存在 404、非擁有者 403、成功 200 且含 image_urls/text_urls。
+- **檔案**：api/internal/repo/pdf_repo.go（GetByID、ListByUserID）、api/internal/repo/page_repo.go（ListByPdfID）、api/internal/handlers/pdfs.go（ListPDFs、GetPDFDetail、ListPDFItem、PDFDetailResponse）、api/internal/handlers/pdfs_test.go、api/main.go（GET /pdfs、GET /pdfs/:id）。
+- **本地驗證**：`cd api && GOOS=darwin GOARCH=arm64 go test ./...`（若遇 exec format error 加 GOOS/GOARCH；若快取權限問題可加 GOCACHE=$(pwd)/.cache）。
+
 ---
 
 ## Story 4.1: CLI -i / -o 解析 PDF 並輸出

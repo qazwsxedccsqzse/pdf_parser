@@ -62,6 +62,8 @@ func main() {
 		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), handlers.Me())
 
 		v1.POST("/pdfs/upload", middleware.RequireJWT(userRepo, cfg), handlers.Upload(cfg, pdfRepo, pl))
+		v1.GET("/pdfs", middleware.RequireJWT(userRepo, cfg), handlers.ListPDFs(pdfRepo))
+		v1.GET("/pdfs/:id", middleware.RequireJWT(userRepo, cfg), handlers.GetPDFDetail(pdfRepo, pageRepo))
 
 		v1.GET("/jobs/:job_id/events", middleware.RequireJWT(userRepo, cfg), handlers.JobEventsSSE(pdfRepo, reg))
 		v1.GET("/pdfs/:pdf_id/events", middleware.RequireJWT(userRepo, cfg), handlers.JobEventsSSE(pdfRepo, reg))

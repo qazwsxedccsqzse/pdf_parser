@@ -8,6 +8,7 @@ import (
 
 type PageRepo interface {
 	Create(page *models.Page) error
+	ListByPdfID(pdfID uint) ([]*models.Page, error)
 }
 
 type pageRepo struct {
@@ -20,4 +21,10 @@ func NewPageRepo(db *gorm.DB) PageRepo {
 
 func (r *pageRepo) Create(page *models.Page) error {
 	return r.db.Create(page).Error
+}
+
+func (r *pageRepo) ListByPdfID(pdfID uint) ([]*models.Page, error) {
+	var list []*models.Page
+	err := r.db.Where("pdf_id = ?", pdfID).Order("page_index ASC").Find(&list).Error
+	return list, err
 }
