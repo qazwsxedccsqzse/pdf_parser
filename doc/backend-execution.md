@@ -1,0 +1,169 @@
+# 後端執行清單（Backend Execution）
+
+本文件依 [epics.md](epics.md) 抽出**後端相關 Stories**，按建議執行順序排列，供後端開發使用。對應架構見 [architecture.md](architecture.md)。
+
+---
+
+## 執行順序總覽
+
+| 順序 | Epic | Story | 標題 |
+|------|------|-------|------|
+| 1 | 1 | 1.1 | 後端—用戶資料表與註冊 API |
+| 2 | 1 | 1.2 | 後端—登入與 JWT 簽發 |
+| 3 | 1 | 1.3 | 後端—登出與受保護 Route Middleware |
+| 4 | 2 | 2.1 | 後端—串流上傳 API 與儲存目錄 |
+| 5 | 2 | 2.2 | 後端—逐頁轉圖與解析服務整合 |
+| 6 | 2 | 2.3 | 後端—SSE 即時進度與檔案 URL |
+| 7 | 3 | 3.1 | 後端—PDF 列表與詳情 API |
+| 8 | 4 | 4.1 | CLI -i / -o 解析 PDF 並輸出 |
+| 9 | 4 | 4.2 | CLI -t 離線簽發 JWT |
+| 10 | 5 | 5.1 | MCP Server—JWT 驗證與 list_pdf 工具 |
+
+---
+
+## Story 1.1: 後端—用戶資料表與註冊 API
+
+**Epic 1: 用戶認證與帳號**
+
+As a 未註冊用戶, I want 以 username、email、密碼註冊, So that 可經管理員啟用後登入使用服務。
+
+**Acceptance Criteria:**
+- **Given** 專案已有 Go API 專案骨架與 PostgreSQL 連線（GORM）
+- **When** 呼叫 POST /api/v1/auth/register，body 含 username、email、password
+- **Then** 建立 user 紀錄（username、email、password_hash、state=2、created_at），回傳 201 與用戶 id（不回傳密碼）
+- **And** username、email 不可與既有用戶重複，否則 409；必填欄位缺漏則 400
+
+**Story 1.1 實作紀錄（Dev Agent）**
+- **實作**：api/ Go 專案骨架、GORM + PostgreSQL、User 模型（username, email, password_hash, state, created_at）、POST /api/v1/auth/register（JSON body、必填驗證、username/email 唯一 409、bcrypt 雜湊、state=2、回傳 201 + id）。
+- **測試**：internal/handlers/register_test.go（SQLite in-memory）：成功 201 + id、缺欄位 400、重複 username 409、重複 email 409、GET 405。
+- **檔案**：api/go.mod, api/main.go, api/.env.example, api/internal/config/config.go, api/internal/db/db.go, api/internal/models/user.go, api/internal/handlers/register.go, api/internal/handlers/register_test.go。
+- **本地驗證**：請在專案根目錄執行 `cd api && go mod tidy && go test ./...`（需已安裝 Go 與可選 DATABASE_URL 或僅跑單元測試）。
+
+---
+
+## Story 1.2: 後端—登入與 JWT 簽發
+
+**Epic 1: 用戶認證與帳號**
+
+As a 已註冊且已啟用用戶, I want 以 username/email 與密碼登入, So that 取得 JWT 以存取需權限的 API。
+
+**Acceptance Criteria:**
+- **Given** user 存在且 state=1（active）
+- **When** 呼叫 POST /api/v1/auth/login，body 含 username 或 email 與 password
+- **Then** 驗證密碼正確後以 JWT_SECRET 簽發 JWT（sub=user_id、過期可配置），回傳 200 與 { token }
+- **And** 若 user 不存在或密碼錯誤回傳 401；若 state=2（inactive）回傳 403 與明確說明（例如「帳號未啟用，請聯絡管理員」），不發放 JWT
+
+---
+
+## Story 1.3: 後端—登出與受保護 Route Middleware
+
+**Epic 1: 用戶認證與帳號**
+
+As a 已登入用戶, I want 可登出並以 JWT 存取受保護 API, So that 登出後 token 失效且僅 active 用戶可呼叫需權限的 API。
+
+**Acceptance Criteria:**
+- **Given** 已實作登入與 JWT 簽發
+- **When** 實作 POST /api/v1/auth/logout（可選：將 token 列入黑名單或僅前端丟棄）
+- **And** 需權限的 route 使用 middleware：驗證 Authorization Bearer JWT、解出 user_id、查 DB 確認 user.state==1
+- **Then** JWT 無效或過期回傳 401；state!=1 回傳 403；通過則放行至 handler
+
+---
+
+## Story 2.1: 後端—串流上傳 API 與儲存目錄
+
+**Epic 2: PDF 上傳與即時解析**
+
+As a 已登入用戶, I want 以串流方式上傳 PDF, So that 不需先將整檔載入記憶體即可開始處理。
+
+**Acceptance Criteria:**
+- **Given** 用戶已通過 JWT middleware，且 DATA_ROOT 已配置
+- **When** 呼叫 POST /api/v1/pdfs/upload（body 為 PDF 二進位串流或 multipart）
+- **Then** 在 {DATA_ROOT}/{user_id}/{pdf_id}/ 建立目錄（pdf_id 由 API 產生），將 PDF 寫入該目錄（如 original.pdf）
+- **And** 建立 pdf 紀錄（user_id、filename、total_pages 待解析後更新、status=pending），回傳 202 與 { pdf_id, job_id }；若設定 MAX_FILE_SIZE_MB 則超過回傳 413；支援使用者重試
+
+---
+
+## Story 2.2: 後端—逐頁轉圖與解析服務整合
+
+**Epic 2: PDF 上傳與即時解析**
+
+As a 系統, I want 將 PDF 逐頁轉成圖片並呼叫解析服務取得每頁文字, So that 每完成一頁即可寫入 DB 與檔案並供 SSE 推送。
+
+**Acceptance Criteria:**
+- **Given** 已存在上傳後的 PDF 檔案與 pdf 紀錄
+- **When** 背景或同步流程依架構選定方式（Go 內建 pdf 庫或呼叫 Python parser）逐頁轉圖，每頁存為 {DATA_ROOT}/{user_id}/{pdf_id}/page_{N}.png
+- **Then** 每頁轉完後呼叫圖→文服務（Python OpenAI 多模態），取得文字後寫入 {pdf_id}/page_{N}.txt 與 DB page 紀錄；不標「解析失敗」，僅結果較不精準
+- **And** 更新 pdf 的 total_pages、status；串流上傳與逐頁處理盡量控制記憶體使用（NFR1）
+
+---
+
+## Story 2.3: 後端—SSE 即時進度與檔案 URL
+
+**Epic 2: PDF 上傳與即時解析**
+
+As a 已登入用戶, I want 訂閱上傳任務的即時進度, So that 即時看到目前第幾頁與該頁圖片、文字。
+
+**Acceptance Criteria:**
+- **Given** 已有 job_id 或 pdf_id 對應的處理流程
+- **When** 用戶呼叫 GET /api/v1/jobs/{job_id}/events（或 GET /api/v1/pdfs/{pdf_id}/events），且帶有效 JWT、為該 pdf 的擁有者
+- **Then** 回傳 SSE stream；每完成一頁推送一筆 event（如 { page, image_url, text }），image_url 為可存取該圖的 API URL；全部完成後送結束 event 並 close
+- **And** 提供 GET /api/v1/files/:user_id/:pdf_id/:filename 或等同 route 供前端與 list_pdf 取得圖片／文字檔（需驗證 JWT 與擁有權）
+
+---
+
+## Story 3.1: 後端—PDF 列表與詳情 API
+
+**Epic 3: PDF 列表與詳情檢視**
+
+As a 已登入用戶, I want 取得我的 PDF 列表與單一 PDF 詳情（含各頁圖片與文字 URL）, So that 前端可顯示列表並進入詳情頁。
+
+**Acceptance Criteria:**
+- **Given** 用戶已通過 JWT middleware
+- **When** 呼叫 GET /api/v1/pdfs → 回傳該 user_id 下所有 pdf 列表，每筆含 id、filename、total_pages、created_at（及可選 status）
+- **When** 呼叫 GET /api/v1/pdfs/:id，且 id 屬於該用戶 → 回傳該 PDF 的 id、filename、total_pages、各頁 image_url 列表、各頁 text_url 列表（順序與頁序一致），與 PRD/架構 list_pdf 格式對齊
+
+---
+
+## Story 4.1: CLI -i / -o 解析 PDF 並輸出
+
+**Epic 4: CLI 工具**
+
+As a 維運或本地用戶, I want 以 CLI 指定 -i PDF 路徑與 -o 輸出目錄（選填）, So that 在本機產出逐頁圖片與文字檔至指定目錄。
+
+**Acceptance Criteria:**
+- **Given** CLI 可執行（Go 或 Python 實作）
+- **When** 執行 cli -i /path/to/file.pdf → 預設輸出目錄為當前目錄下 pdf_parse_output；若目錄不存在則建立
+- **When** 執行 cli -i /path/to/file.pdf -o /path/to/out → 輸出目錄為 /path/to/out；若不存在則建立
+- **And** 依架構將 PDF 逐頁轉圖並呼叫圖→文服務，產出 page_001.png、page_001.txt 等至輸出目錄（或依實作命名）
+
+---
+
+## Story 4.2: CLI -t 離線簽發 JWT
+
+**Epic 4: CLI 工具**
+
+As a 維運或本地用戶, I want 以 -t uid 取得可用的 JWT, So that 不需經由登入 API 即可取得 token 供 MCP 或手動呼叫 API 使用。
+
+**Acceptance Criteria:**
+- **Given** CLI 可讀取 JWT_SECRET（環境變數或設定檔）
+- **When** 執行 cli -t {user_uid}
+- **Then** 以 HS256 簽發 JWT（sub=uid、過期時間可配置），將 token 輸出至 stdout 或指定檔案
+- **And** 不呼叫後端 API；密鑰與後端一致或使用獨立 CLI 用 secret（文件說明用途）
+
+---
+
+## Story 5.1: MCP Server—JWT 驗證與 list_pdf 工具
+
+**Epic 5: MCP Server 與 list_pdf**
+
+As a MCP 客戶端（如 AI 助理）, I want 傳入用戶 JWT 後呼叫 list_pdf 工具, So that 取得該用戶所有 PDF 的 id、檔名、頁數、所有圖片網址、所有文字檔案網址。
+
+**Acceptance Criteria:**
+- **Given** MCP Server（Python）已啟動，可讀取 JWT_SECRET（與 API 一致）
+- **When** 客戶端連線時傳入 JWT（依 MCP 協定）→ 驗證 JWT 有效且未過期，解出 user_id
+- **When** 客戶端呼叫 list_pdf 工具 → 回傳該 user_id 下所有 PDF，每筆含：pdf id、檔名、頁數、所有圖片網址列表、所有文字檔案網址列表（順序與頁序一致）；URL 可為 API 的 file serving route 或 MCP 可解析的基底 URL
+- **And** JWT 無效或過期則拒絕工具呼叫
+
+---
+
+*完整 Epics 與 Stories 見 [doc/epics.md](epics.md)。前端執行清單見 [doc/frontend-execution.md](frontend-execution.md)。*
