@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os/exec"
 	"path/filepath"
 )
@@ -118,9 +119,11 @@ func (p *PythonParser) ImageToText(imagePath string) (string, error) {
 	_ = cmd.Run()
 	var out imageToTextOut
 	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		log.Printf("[error1]image-to-text: %v, stdout: %s", err, stdout.String())
 		return "", nil
 	}
 	if out.Error != "" {
+		log.Printf("[error2]image-to-text: %s, stdout: %s", out.Error, stdout.String())
 		return "", nil
 	}
 	return out.Text, nil

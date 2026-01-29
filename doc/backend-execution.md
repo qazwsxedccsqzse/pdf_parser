@@ -174,6 +174,11 @@ As a 維運或本地用戶, I want 以 CLI 指定 -i PDF 路徑與 -o 輸出目�
 - **When** 執行 cli -i /path/to/file.pdf -o /path/to/out → 輸出目錄為 /path/to/out；若不存在則建立
 - **And** 依架構將 PDF 逐頁轉圖並呼叫圖→文服務，產出 page_001.png、page_001.txt 等至輸出目錄（或依實作命名）
 
+**Story 4.1 實作紀錄（Dev Agent）**
+- **實作**：Go CLI 於 api/cmd/cli/main.go。flag -i（必填，input PDF）、-o（選填，預設 pdf_parse_output）；若 -o 目錄不存在則 os.MkdirAll；Parser 與 API 共用：若環境變數 PARSER_SCRIPT_PATH 已設定且檔案存在則 NewPython，否則 NewStub；呼叫 parser.PDFToImagesStream(pdfPath, outDir, onPage)，在 onPage 內 ImageToText、寫入 page_N.txt；Python 端產出 page_1.png 等，檔名依實作命名。
+- **檔案**：api/cmd/cli/main.go。
+- **執行**：`cd api && go build -o cli ./cmd/cli` 後 `./cli -i /path/to/file.pdf [-o /path/to/out]`；若使用 Python 轉圖需設 PARSER_SCRIPT_PATH（指向 parser/parser.py 絕對路徑）。
+
 ---
 
 ## Story 4.2: CLI -t 離線簽發 JWT
@@ -187,6 +192,11 @@ As a 維運或本地用戶, I want 以 -t uid 取得可用的 JWT, So that 不�
 - **When** 執行 cli -t {user_uid}
 - **Then** 以 HS256 簽發 JWT（sub=uid、過期時間可配置），將 token 輸出至 stdout 或指定檔案
 - **And** 不呼叫後端 API；密鑰與後端一致或使用獨立 CLI 用 secret（文件說明用途）
+
+**Story 4.2 實作紀錄（Dev Agent）**
+- **實作**：同一 CLI（api/cmd/cli）新增 flag -t（user_uid）；若 -t 有值則進入 token 模式：讀取 JWT_SECRET（必填）、JWT_EXPIRY（選填，同 config 預設 24h），以 HS256 簽發 JWT（sub=uid、iat、exp），將 token 輸出至 stdout；不呼叫後端 API。密鑰與後端一致（共用 JWT_SECRET 環境變數）。
+- **檔案**：api/cmd/cli/main.go（runToken、config.Load、jwt.SignedString）。
+- **執行**：`JWT_SECRET=xxx ./cli -t 1` 或 `JWT_SECRET=xxx JWT_EXPIRY=1h ./cli -t 1`。
 
 ---
 

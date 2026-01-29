@@ -4,6 +4,36 @@
 
 ---
 
+## Parser (Python) 環境
+
+macOS 上以 Homebrew 安裝的 Python 屬於 **externally-managed-environment**（[PEP 668](https://peps.python.org/pep-0668/)），無法直接用 `pip3 install -r requirements.txt` 裝到系統，否則會出現：
+
+```
+error: externally-managed-environment
+× This environment is externally managed
+```
+
+**作法：在專案內建立虛擬環境，在 venv 裡安裝依賴。**
+
+```bash
+cd parser
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+之後要執行 `parser.py` 或讓 Go 呼叫 Python 時，請用此虛擬環境的 Python，例如：
+
+```bash
+# 手動測試圖→文
+source parser/.venv/bin/activate
+python parser/parser.py image-to-text --image /path/to/page_1.png
+```
+
+若由 Go API 啟動 Python（`PARSER_SCRIPT_PATH` + 系統 `python3`），請將 `PARSER_PYTHON`（或對應設定）指向 venv 的直譯器，例如：`parser/.venv/bin/python`。
+
+---
+
 ## Golang 呼叫 Python
 
 API 透過 **Parser 介面**（`api/internal/parser/parser.go`）抽象 PDF 轉圖與圖→文；實作可為 **Stub**（測試用）或 **PythonParser**（呼叫 `parser/parser.py`）。
