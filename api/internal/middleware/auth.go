@@ -46,7 +46,11 @@ func RequireJWT(userRepo repo.UserRepo, cfg *config.Config) gin.HandlerFunc {
 			return []byte(cfg.JWTSecret), nil
 		})
 		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
+			msg := "invalid or expired token"
+			if errors.Is(err, jwt.ErrTokenExpired) {
+				msg = "token expired"
+			}
+			c.JSON(http.StatusUnauthorized, gin.H{"error": msg})
 			c.Abort()
 			return
 		}

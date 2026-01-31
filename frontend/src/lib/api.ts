@@ -1,6 +1,14 @@
 import { authStore } from "@/store/auth";
 import { TOKEN_KEY } from "@/lib/auth-constants";
 
+export const LOGIN_PATH = "/login";
+
+export function redirectToLoginOn401(): void {
+  if (typeof window === "undefined") return;
+  clearToken();
+  window.location.href = LOGIN_PATH;
+}
+
 export function getApiBaseUrl(): string {
   if (typeof window !== "undefined") {
     return (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "") || "http://localhost:8080";
@@ -53,6 +61,9 @@ export async function apiFetch<T>(
     ...options,
     headers: { ...headers, ...(options.headers as object) },
   });
+  if (res.status === 401) {
+    redirectToLoginOn401();
+  }
   return handleResponse<T>(res);
 }
 
@@ -127,6 +138,9 @@ export async function uploadPdf(file: File): Promise<UploadRes> {
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
+  if (res.status === 401) {
+    redirectToLoginOn401();
+  }
   const data = (await res.json().catch(() => ({}))) as UploadRes | ApiError;
   if (!res.ok) {
     const err = (data as ApiError).error ?? res.statusText;
@@ -201,6 +215,9 @@ export async function subscribeJobEvents(
   })
     .then(async (res) => {
       if (!res.ok) {
+        if (res.status === 401) {
+          redirectToLoginOn401();
+        }
         const text = await res.text();
         callbacks.onError?.(new Error(text || res.statusText));
         return;

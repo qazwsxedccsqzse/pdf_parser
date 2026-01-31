@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { AuthGuard } from "@/components/auth-guard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { getPdfDetail, getToken, type PDFDetailRes } from "@/lib/api";
+import { getPdfDetail, getToken, redirectToLoginOn401, type PDFDetailRes } from "@/lib/api";
 
 export default function PdfDetailPage() {
   const params = useParams();
@@ -122,7 +122,13 @@ function TextContent({ url }: { url: string }) {
     fetch(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     })
-      .then((res) => res.text())
+      .then((res) => {
+        if (!res.ok && res.status === 401) {
+          redirectToLoginOn401();
+          return "";
+        }
+        return res.text();
+      })
       .then((t) => {
         if (!cancelled) setText(t);
       })
