@@ -1,4 +1,5 @@
-const TOKEN_KEY = "pdf_parser_token";
+import { authStore } from "@/store/auth";
+import { TOKEN_KEY } from "@/lib/auth-constants";
 
 export function getApiBaseUrl(): string {
   if (typeof window !== "undefined") {
@@ -15,11 +16,13 @@ export function getToken(): string | null {
 export function setToken(token: string): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(TOKEN_KEY, token);
+  authStore.getState().setHasToken(true);
 }
 
 export function clearToken(): void {
   if (typeof window === "undefined") return;
   localStorage.removeItem(TOKEN_KEY);
+  authStore.getState().setHasToken(false);
 }
 
 export interface ApiError {

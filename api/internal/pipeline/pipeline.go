@@ -66,6 +66,8 @@ func (p *Pipeline) Process(pdfID string) {
 		}
 		_ = p.pageRepo.Create(&page)
 
+		// TODO: 把 text 透過 LLM 轉成向量, 存在 pgvector 中
+
 		if p.reg != nil {
 			p.reg.Publish(pdfID, events.JobEvent{
 				Page: &events.PageEvent{

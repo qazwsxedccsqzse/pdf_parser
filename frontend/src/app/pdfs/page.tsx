@@ -1,5 +1,6 @@
 "use client";
 
+import { FileText } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AuthGuard } from "@/components/auth-guard";
@@ -39,8 +40,8 @@ export default function PdfsPage() {
 
   return (
     <AuthGuard>
-      <div className="container max-w-4xl py-8">
-        <h1 className="mb-6 text-2xl font-semibold">PDF 列表</h1>
+      <div className="container max-w-4xl px-4 py-8 md:px-6">
+        <h1 className="mb-6 text-2xl font-semibold text-foreground">PDF 列表</h1>
         {loading && <p className="text-muted-foreground">載入中…</p>}
         {error && <p className="text-destructive">{error}</p>}
         {!loading && !error && items.length === 0 && (
@@ -50,10 +51,14 @@ export default function PdfsPage() {
           <ul className="space-y-3">
             {items.map((pdf) => (
               <li key={pdf.id}>
-                <Link href={`/pdfs/${pdf.id}`} className="block">
-                  <Card className="transition-colors hover:bg-muted/50">
+                <Link
+                  href={`/pdfs/${pdf.id}`}
+                  className="block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-lg"
+                >
+                  <Card className="border-border bg-card transition-colors duration-200 hover:bg-muted/50">
                     <CardHeader className="py-4">
-                      <CardTitle className="text-base font-medium">
+                      <CardTitle className="flex items-center gap-2 text-base font-medium text-foreground">
+                        <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden />
                         {pdf.filename}
                       </CardTitle>
                     </CardHeader>

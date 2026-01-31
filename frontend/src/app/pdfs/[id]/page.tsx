@@ -1,11 +1,12 @@
 "use client";
 
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AuthGuard } from "@/components/auth-guard";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { getPdfDetail, getToken, type PDFDetailRes } from "@/lib/api";
 
 export default function PdfDetailPage() {
@@ -40,44 +41,69 @@ export default function PdfDetailPage() {
 
   return (
     <AuthGuard>
-      <div className="container max-w-4xl py-8">
+      <div className="container max-w-4xl px-4 py-8 md:px-6">
         <div className="mb-6 flex items-center gap-4">
-          <Link href="/pdfs">
-            <Button variant="ghost" size="sm">
-              ← PDF 列表
+          <Link href="/pdfs" className="inline-flex min-h-[44px] min-w-[44px] items-center">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-[44px] min-w-[44px] cursor-pointer transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden />
+              PDF 列表
             </Button>
           </Link>
         </div>
-        {loading && <p className="text-muted-foreground">載入中…</p>}
+        {loading && <p className="text-sm text-muted-foreground">載入中…</p>}
         {error && <p className="text-destructive">{error}</p>}
         {!loading && !error && detail && (
           <div className="space-y-6">
-            <h1 className="text-2xl font-semibold">{detail.filename}</h1>
-            <p className="text-muted-foreground">共 {detail.total_pages} 頁</p>
-            <div className="space-y-8">
-              {detail.image_urls.map((imageUrl, i) => (
-                <Card key={i}>
-                  <CardHeader>
-                    <CardTitle className="text-base">第 {i + 1} 頁</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={imageUrl}
-                        alt={`第 ${i + 1} 頁`}
-                        className="max-h-96 w-auto rounded border object-contain"
-                      />
-                    </div>
-                    {detail.text_urls[i] && (
-                      <div>
-                        <p className="mb-2 text-sm font-medium">對應文字</p>
-                        <TextContent url={detail.text_urls[i]} />
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              ))}
+            <h1 className="text-xl font-semibold text-foreground sm:text-2xl">
+              {detail.filename}
+            </h1>
+            <p className="text-sm text-muted-foreground sm:text-base">
+              共 {detail.total_pages} 頁
+            </p>
+            <div className="space-y-6 md:space-y-8">
+              {detail.image_urls.map((imageUrl, i) => {
+                const titleId = `page-${i}-title`;
+                return (
+                  <section
+                    key={i}
+                    aria-labelledby={titleId}
+                    className="rounded-xl border border-border bg-card"
+                  >
+                    <Card className="border-0 bg-transparent shadow-none">
+                      <CardHeader className="p-4 sm:p-5 md:p-6">
+                        <h2
+                          id={titleId}
+                          className="inline-block rounded-full bg-primary/10 px-3 py-1 text-sm font-medium text-primary"
+                        >
+                          第 {i + 1} 頁
+                        </h2>
+                      </CardHeader>
+                      <CardContent className="space-y-4 p-4 pt-0 sm:p-5 sm:pt-0 md:p-6 md:pt-0">
+                        <div className="overflow-hidden rounded-lg bg-muted/30">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={imageUrl}
+                            alt={`第 ${i + 1} 頁`}
+                            className="h-auto max-h-56 w-full max-w-full object-contain sm:max-h-72 md:max-h-96"
+                          />
+                        </div>
+                        {detail.text_urls[i] && (
+                          <div>
+                            <p className="mb-2 text-sm font-medium text-foreground">
+                              對應文字
+                            </p>
+                            <TextContent url={detail.text_urls[i]} />
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </section>
+                );
+              })}
             </div>
           </div>
         )}
@@ -111,9 +137,13 @@ function TextContent({ url }: { url: string }) {
     };
   }, [url]);
 
-  if (loading) return <p className="text-muted-foreground">載入中…</p>;
+  if (loading) {
+    return (
+      <p className="text-sm text-muted-foreground animate-pulse">載入中…</p>
+    );
+  }
   return (
-    <pre className="max-h-48 overflow-auto rounded border bg-muted p-3 text-sm whitespace-pre-wrap">
+    <pre className="max-h-40 overflow-auto rounded-md border border-border bg-muted p-3 text-sm text-foreground whitespace-pre-wrap sm:max-h-48 sm:p-4">
       {text || "（無內容）"}
     </pre>
   );

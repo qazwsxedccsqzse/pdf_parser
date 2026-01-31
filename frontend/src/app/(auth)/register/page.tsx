@@ -79,20 +79,27 @@ export default function RegisterPage() {
               <p
                 className={
                   message.type === "success"
-                    ? "text-sm text-green-600 dark:text-green-400"
+                    ? "text-sm text-[#22C55E] dark:text-[#4ADE80]"
                     : "text-sm text-destructive"
                 }
               >
                 {message.text}
               </p>
             )}
-            <Button type="submit" className="w-full" disabled={loading}>
+            <Button
+              type="submit"
+              className="w-full cursor-pointer transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              disabled={loading}
+            >
               {loading ? "送出中…" : "註冊"}
             </Button>
           </form>
           <p className="mt-4 text-center text-sm text-muted-foreground">
             已有帳號？{" "}
-            <Link href="/login" className="text-primary underline-offset-4 hover:underline">
+            <Link
+              href="/login"
+              className="text-primary underline-offset-4 transition-colors duration-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded cursor-pointer"
+            >
               登入
             </Link>
           </p>
