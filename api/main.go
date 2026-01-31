@@ -15,6 +15,7 @@ import (
 	"pdf_parser/api/internal/embedder"
 	"pdf_parser/api/internal/events"
 	"pdf_parser/api/internal/handlers"
+	"pdf_parser/api/internal/llm"
 	"pdf_parser/api/internal/middleware"
 	"pdf_parser/api/internal/parser"
 	"pdf_parser/api/internal/pipeline"
@@ -57,9 +58,11 @@ func main() {
 	// 若設定 LLM / LLM_API 則啟用文字→向量並寫入 document_embeddings；否則傳 nil 跳過。
 	var emb embedder.Embedder
 	var embRepo repo.EmbeddingRepo
+	var chatStreamer llm.ChatStreamer
 	if cfg.LLMAPI != "" && cfg.LLM != "" {
 		emb = embedder.NewOllama(cfg.LLMAPI, cfg.LLM)
 		embRepo = repo.NewEmbeddingRepo(gormDB)
+		chatStreamer = llm.NewOllamaChat(cfg.LLMAPI, "qwen3:0.6b")
 	}
 	// 註冊 pipeline，供上傳 PDF 使用。
 	pl := pipeline.New(cfg.DataRoot, pdfRepo, pageRepo, p, emb, embRepo)
@@ -81,6 +84,8 @@ func main() {
 		auth.POST("/logout", middleware.RequireJWT(userRepo, cfg), handlers.Logout())
 
 		v1.GET("/me", middleware.RequireJWT(userRepo, cfg), handlers.Me())
+
+		v1.POST("/chat", middleware.RequireJWT(userRepo, cfg), handlers.Chat(chatStreamer, cfg, emb, embRepo))
 
 		v1.POST("/pdfs/upload", middleware.RequireJWT(userRepo, cfg), handlers.Upload(cfg, pdfRepo, pl))
 		v1.GET("/pdfs", middleware.RequireJWT(userRepo, cfg), handlers.ListPDFs(pdfRepo))

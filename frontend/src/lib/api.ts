@@ -272,3 +272,98 @@ export async function subscribeJobEvents(
 
   return abort;
 }
+
+export interface ChatStreamCallbacks {
+  onChunk?: (content: string) => void;
+  onDone?: () => void;
+  onError?: (err: Error) => void;
+}
+
+export function sendChatMessage(
+  message: string,
+  callbacks: ChatStreamCallbacks
+): () => void {
+  const token = getToken();
+  if (!token) {
+    callbacks.onError?.(new Error("unauthorized"));
+    return () => {};
+  }
+  const base = getApiBaseUrl();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+
+  fetch(`${base}/api/v1/chat`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ message }),
+    signal: controller.signal,
+  })
+    .then(async (res) => {
+      if (res.status === 401) {
+        redirectToLoginOn401();
+        return;
+      }
+      if (!res.ok) {
+        const text = await res.text();
+        callbacks.onError?.(new Error(text || res.statusText));
+        return;
+      }
+      const reader = res.body?.getReader();
+      if (!reader) {
+        callbacks.onError?.(new Error("no body"));
+        return;
+      }
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let currentEvent = "";
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            if (line.startsWith("event:")) {
+              currentEvent = line.slice(6).trim();
+            } else if (line.startsWith("data:") && currentEvent) {
+              const data = line.slice(5).trim();
+              if (currentEvent === "done") {
+                callbacks.onDone?.();
+                return;
+              }
+              if (data && data !== "{}") {
+                try {
+                  const payload = JSON.parse(data) as { content?: string; error?: string };
+                  if (currentEvent === "chunk" && payload.content !== undefined) {
+                    callbacks.onChunk?.(payload.content);
+                  } else if (currentEvent === "error" && payload.error) {
+                    callbacks.onError?.(new Error(payload.error));
+                    return;
+                  }
+                } catch {
+                  // ignore parse
+                }
+              }
+              currentEvent = "";
+            }
+          }
+        }
+        callbacks.onDone?.();
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+    })
+    .catch((err) => {
+      if ((err as Error).name !== "AbortError") {
+        callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+
+  return abort;
+}

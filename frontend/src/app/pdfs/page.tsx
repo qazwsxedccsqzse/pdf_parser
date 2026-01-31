@@ -4,6 +4,7 @@ import { FileText } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AuthGuard } from "@/components/auth-guard";
+import { ChatFloating } from "@/components/chat-floating";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { listPdfs, type ListPDFItem } from "@/lib/api";
 
@@ -73,6 +74,7 @@ export default function PdfsPage() {
           </ul>
         )}
       </div>
+      <ChatFloating />
     </AuthGuard>
   );
 }
