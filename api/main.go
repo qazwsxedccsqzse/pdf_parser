@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"pdf_parser/api/internal/config"
 	"pdf_parser/api/internal/db"
+	"pdf_parser/api/internal/embedder"
 	"pdf_parser/api/internal/events"
 	"pdf_parser/api/internal/handlers"
 	"pdf_parser/api/internal/middleware"
@@ -41,6 +43,7 @@ func main() {
 
 	// 這裡是註冊 pdf 轉圖片的 parser, 如果 cfg.ParserScriptPath 有設定，則使用 python 轉圖片，否則使用 stub。
 	var p parser.Parser = parser.NewStub()
+	fmt.Println("[main] cfg.ParserScriptPath = ", cfg.ParserScriptPath)
 	if cfg.ParserScriptPath != "" {
 		abs, err := filepath.Abs(cfg.ParserScriptPath)
 		if err == nil {
@@ -51,8 +54,15 @@ func main() {
 	}
 	// 註冊事件註冊，供 SSE 訂閱。
 	reg := events.NewRegistry()
+	// 若設定 LLM / LLM_API 則啟用文字→向量並寫入 document_embeddings；否則傳 nil 跳過。
+	var emb embedder.Embedder
+	var embRepo repo.EmbeddingRepo
+	if cfg.LLMAPI != "" && cfg.LLM != "" {
+		emb = embedder.NewOllama(cfg.LLMAPI, cfg.LLM)
+		embRepo = repo.NewEmbeddingRepo(gormDB)
+	}
 	// 註冊 pipeline，供上傳 PDF 使用。
-	pl := pipeline.New(cfg.DataRoot, pdfRepo, pageRepo, p)
+	pl := pipeline.New(cfg.DataRoot, pdfRepo, pageRepo, p, emb, embRepo)
 	// 註冊 registry，供 pipeline 使用。
 	pl.SetRegistry(reg)
 

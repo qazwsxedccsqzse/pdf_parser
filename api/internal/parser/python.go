@@ -30,14 +30,22 @@ type imageToTextOut struct {
 }
 
 func (p *PythonParser) PDFToImagesStream(pdfPath, outDir string, onPage func(pageIndex int, imagePath string) error) error {
+	fmt.Println("[parser python] PDFToImagesStream")
 	absPdf, err := filepath.Abs(pdfPath)
 	if err != nil {
+		fmt.Println("[parser python] filepath.Abs(pdfPath) error = ", err)
 		return err
 	}
 	absOut, err := filepath.Abs(outDir)
 	if err != nil {
+		fmt.Println("[parser python] filepath.Abs(outDir) error = ", err)
 		return err
 	}
+	fmt.Println("[parser python] pdfPath = ", pdfPath)
+	fmt.Println("[parser python] PythonExec = ", p.PythonExec)
+	fmt.Println("[parser python] ScriptPath = ", p.ScriptPath)
+	fmt.Println("[parser python] absPdf = ", absPdf)
+	fmt.Println("[parser python] absOut = ", absOut)
 	cmd := exec.Command(p.PythonExec, p.ScriptPath, "pdf-to-images", "--pdf", absPdf, "--out", absOut)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -51,6 +59,7 @@ func (p *PythonParser) PDFToImagesStream(pdfPath, outDir string, onPage func(pag
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
 		line := scanner.Bytes()
+		fmt.Println("[parser python] line = ", string(line))
 		var obj map[string]interface{}
 		if err := json.Unmarshal(line, &obj); err != nil {
 			_ = cmd.Process.Kill()

@@ -1,10 +1,13 @@
 package pipeline
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
+	"pdf_parser/api/internal/embedder"
 	"pdf_parser/api/internal/events"
 	"pdf_parser/api/internal/models"
 	"pdf_parser/api/internal/parser"
@@ -12,20 +15,26 @@ import (
 )
 
 // Pipeline 依序執行：PDF→圖、圖→文、寫檔與 DB、更新 pdf；可選註冊 Registry 以推送 SSE 進度。
+// 若 embedder 與 embeddingRepo 皆非 nil，會在每頁文字寫入後將文字轉成向量並存入 document_embeddings。
 type Pipeline struct {
-	dataRoot string
-	pdfRepo  repo.PdfRepo
-	pageRepo repo.PageRepo
-	parser   parser.Parser
-	reg      *events.Registry
+	dataRoot      string
+	pdfRepo       repo.PdfRepo
+	pageRepo      repo.PageRepo
+	parser        parser.Parser
+	embedder      embedder.Embedder
+	embeddingRepo repo.EmbeddingRepo
+	reg           *events.Registry
 }
 
-func New(dataRoot string, pdfRepo repo.PdfRepo, pageRepo repo.PageRepo, p parser.Parser) *Pipeline {
+// New 建立 Pipeline；embedder 與 embeddingRepo 可為 nil，此時跳過向量化步驟。
+func New(dataRoot string, pdfRepo repo.PdfRepo, pageRepo repo.PageRepo, p parser.Parser, emb embedder.Embedder, embRepo repo.EmbeddingRepo) *Pipeline {
 	return &Pipeline{
-		dataRoot: dataRoot,
-		pdfRepo:  pdfRepo,
-		pageRepo: pageRepo,
-		parser:   p,
+		dataRoot:      dataRoot,
+		pdfRepo:       pdfRepo,
+		pageRepo:      pageRepo,
+		parser:        p,
+		embedder:      emb,
+		embeddingRepo: embRepo,
 	}
 }
 
@@ -66,7 +75,18 @@ func (p *Pipeline) Process(pdfID string) {
 		}
 		_ = p.pageRepo.Create(&page)
 
-		// TODO: 把 text 透過 LLM 轉成向量, 存在 pgvector 中
+		// 把 text 透過 LLM 轉成向量, 存在 pgvector 中
+		if p.embedder != nil && p.embeddingRepo != nil && text != "" {
+			ctx := context.Background()
+			vec, err := p.embedder.Embed(ctx, text)
+			if err != nil {
+				log.Printf("embed page pdf_id=%s page_index=%d: %v", pdfID, pageIndex, err)
+			} else if len(vec) > 0 {
+				if err := p.embeddingRepo.CreatePageEmbedding(ctx, pdf.ID, page.ID, vec); err != nil {
+					log.Printf("CreatePageEmbedding pdf_id=%s page_id=%d: %v", pdfID, page.ID, err)
+				}
+			}
+		}
 
 		if p.reg != nil {
 			p.reg.Publish(pdfID, events.JobEvent{
